@@ -1,0 +1,38 @@
+@inject IProfileManager ProfileManager
+@inject IThemeService ThemeService
+@inject ISnackbar Snackbar
+
+<MudCard Elevation="2" Class="mb-3">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <MudIcon Icon="@Icons.Material.Filled.Palette" Color="Color.Secondary" Size="Size.Small" />
+                <MudText Typo="Typo.subtitle1"><b>Website Branding &amp; Links</b></MudText>
+            </MudStack>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudTextField T="string" @bind-Value="ProfileManager.CurrentProfile.StationName" Label="Station Name" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2" />
+        <MudTextField T="string" @bind-Value="ProfileManager.CurrentProfile.StationTagline" Label="Tagline" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2" />
+        <MudTextField T="string" @bind-Value="ProfileManager.CurrentProfile.HostName" Label="Host / DJ Name" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2" />
+
+        <MudSelect T="string" Label="Web Theme" @bind-Value="ProfileManager.CurrentProfile.WebTheme" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2">
+            @foreach (var theme in ThemeService.GetAvailableThemes()) {
+                <MudSelectItem Value="@theme.Id">@theme.Name</MudSelectItem>
+            }
+        </MudSelect>
+
+        <MudSwitch T="bool" @bind-Value="ProfileManager.CurrentProfile.EnableDynamicBackdrop" Label="Dynamic Ambient Backdrop" Color="Color.Secondary" Class="mb-2" />
+
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" FullWidth="true" OnClick="SaveBranding">
+            Save Branding
+        </MudButton>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private void SaveBranding() {
+        ProfileManager.SaveProfile(ProfileManager.CurrentProfile);
+        Snackbar.Add("Web branding saved.", Severity.Success);
+    }
+}

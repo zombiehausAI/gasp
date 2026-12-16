@@ -1,0 +1,256 @@
+@inject DualDeckMixerService DualDeck
+@inject EventSchedulerService SchedulerService
+@inject DeadAirRecoveryService DeadAirService
+@inject StreamRelayService RelayService
+@inject BroadcastHub Hub
+@inject LocalMusicPlayerService LocalPlayer
+@inject IMultiStationManager StationManager
+@inject AudioDuckingMixer Mixer
+@inject IProfileManager ProfileManager
+@inject ISnackbar Snackbar
+
+@switch (CardId) {
+    case "card-dual-deck":
+        <MudCard Elevation="2" Class="mb-3">
+            <MudCardHeader>
+                <CardHeaderContent><MudText Typo="Typo.subtitle1"><b>Dual Decks &amp; Crossfader</b></MudText></CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudGrid Spacing="2" Class="mb-2">
+                    <MudItem xs="6">
+                        <MudPaper Outlined="true" Class="pa-2">
+                            <MudText Typo="Typo.caption"><b>Deck A:</b> @DualDeck.DeckA.Title</MudText>
+                            <MudStack Row="true" Spacing="1" Class="my-1">
+                                <MudIconButton Icon="@(DualDeck.DeckA.IsPlaying ? Icons.Material.Filled.Pause : Icons.Material.Filled.PlayArrow)"
+                                               Size="Size.Small" Color="Color.Primary" OnClick="@(() => DualDeck.TogglePlay("A"))" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Stop" Size="Size.Small" OnClick="@(() => DualDeck.Stop("A"))" />
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => DualDeck.SetCue("A"))">CUE</MudButton>
+                            </MudStack>
+                            <MudSlider T="float" @bind-Value="DualDeck.DeckA.PitchPercent" Min="-8f" Max="8f" Step="0.1f">
+                                Pitch: @(DualDeck.DeckA.PitchPercent.ToString("F1"))%
+                            </MudSlider>
+                        </MudPaper>
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudPaper Outlined="true" Class="pa-2">
+                            <MudText Typo="Typo.caption"><b>Deck B:</b> @DualDeck.DeckB.Title</MudText>
+                            <MudStack Row="true" Spacing="1" Class="my-1">
+                                <MudIconButton Icon="@(DualDeck.DeckB.IsPlaying ? Icons.Material.Filled.Pause : Icons.Material.Filled.PlayArrow)"
+                                               Size="Size.Small" Color="Color.Secondary" OnClick="@(() => DualDeck.TogglePlay("B"))" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Stop" Size="Size.Small" OnClick="@(() => DualDeck.Stop("B"))" />
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => DualDeck.SetCue("B"))">CUE</MudButton>
+                            </MudStack>
+                            <MudSlider T="float" @bind-Value="DualDeck.DeckB.PitchPercent" Min="-8f" Max="8f" Step="0.1f">
+                                Pitch: @(DualDeck.DeckB.PitchPercent.ToString("F1"))%
+                            </MudSlider>
+                        </MudPaper>
+                    </MudItem>
+                </MudGrid>
+
+                <MudSlider T="float" @bind-Value="DualDeck.CrossfaderPosition" Min="-1f" Max="1f" Step="0.05f" Color="Color.Primary" Class="mb-2">
+                    Deck A &lt;-- Crossfader --&gt; Deck B (@DualDeck.CrossfaderPosition.ToString("F2"))
+                </MudSlider>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Info" FullWidth="true"
+                           OnClick="@(() => DualDeck.TriggerAutoCrossfadeAsync())">
+                    Auto-DJ Crossfade
+                </MudButton>
+            </MudCardContent>
+        </MudCard>
+        break;
+
+    case "card-event-scheduler":
+        <MudCard Elevation="2" Class="mb-3">
+            <MudCardHeader>
+                <CardHeaderContent><MudText Typo="Typo.subtitle1"><b>Automated Show Clock &amp; Scheduler</b></MudText></CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudStack Row="true" Spacing="1" Class="mb-2">
+                    <MudTextField T="string" @bind-Value="_newEventName" Label="Event Name" Margin="Margin.Dense" Variant="Variant.Outlined" Class="flex-grow-1" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="AddScheduledEvent">Add</MudButton>
+                </MudStack>
+                @foreach (var ev in SchedulerService.Events) {
+                    <MudPaper Outlined="true" Class="pa-2 mb-1 d-flex align-center justify-space-between">
+                        <MudStack Spacing="0">
+                            <MudText Typo="Typo.caption"><b>@ev.Name</b> (@ev.TriggerType)</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@ev.ActionType: @ev.ActionPayload</MudText>
+                        </MudStack>
+                        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                            <MudSwitch T="bool" @bind-Value="ev.IsEnabled" Color="Color.Success" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           OnClick="@(() => SchedulerService.Events.Remove(ev))" />
+                        </MudStack>
+                    </MudPaper>
+                }
+            </MudCardContent>
+        </MudCard>
+        break;
+
+    case "card-silence-recovery":
+        <MudCard Elevation="2" Class="mb-3">
+            <MudCardHeader>
+                <CardHeaderContent><MudText Typo="Typo.subtitle1"><b>Dead-Air Auto-Recovery &amp; Alarm</b></MudText></CardHeaderContent>
+                <CardHeaderActions>
+                    <MudSwitch T="bool" @bind-Value="DeadAirService.IsEnabled" Color="Color.Warning" />
+                </CardHeaderActions>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudNumericField T="int" Label="Silence Threshold (sec)" @bind-Value="DeadAirService.SilenceThresholdSeconds"
+                                 Margin="Margin.Dense" Variant="Variant.Outlined" />
+            </MudCardContent>
+        </MudCard>
+        break;
+
+    case "card-stream-relay":
+        <MudCard Elevation="2" Class="mb-3">
+            <MudCardHeader>
+                <CardHeaderContent><MudText Typo="Typo.subtitle1"><b>Stream Relaying &amp; Multi-DJ Hub</b></MudText></CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudStack Row="true" Spacing="1" Class="mb-2">
+                    <MudTextField T="string" @bind-Value="_relayUrl" Label="Remote Stream URL" Margin="Margin.Dense" Variant="Variant.Outlined" Class="flex-grow-1" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="AddRelay">Add</MudButton>
+                </MudStack>
+                <MudStack Row="true" Spacing="1" Class="mb-2">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary"
+                               OnClick="@(() => Mixer.StartB2bCrossfade(1.0f, 0.0f))">Hand-Off to Guest</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                               OnClick="@(() => Mixer.StartB2bCrossfade(0.0f, 1.0f))">Take Back Decks</MudButton>
+                    <MudSwitch T="bool" @bind-Value="Mixer.TalkbackActive" Label="Talkback" Color="Color.Warning" />
+                </MudStack>
+                @foreach (var s in RelayService.Streams) {
+                    <MudPaper Outlined="true" Class="pa-2 mb-1 d-flex align-center justify-space-between">
+                        <MudText Typo="Typo.caption">@s.Name (@(s.IsConnected ? "CONNECTED" : "IDLE"))</MudText>
+                        <MudStack Row="true" Spacing="1">
+                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => RelayService.ToggleCue(s.Id))">CUE</MudButton>
+                            <MudSwitch T="bool" Value="@s.IsEnabled" ValueChanged="@(v => RelayService.ToggleStream(s.Id, v))" Color="Color.Success" />
+                        </MudStack>
+                    </MudPaper>
+                }
+            </MudCardContent>
+        </MudCard>
+        break;
+
+    case "card-listener-inspector":
+        var clients = Hub.GetActiveClients();
+        <MudCard Elevation="2" Class="mb-3">
+            <MudCardHeader>
+                <CardHeaderContent><MudText Typo="Typo.subtitle1"><b>Live Listener Connections</b></MudText></CardHeaderContent>
+                <CardHeaderActions>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info">@clients.Count online</MudChip>
+                </CardHeaderActions>
+            </MudCardHeader>
+            <MudCardContent>
+                @if (clients.Count == 0) {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">No listeners currently connected.</MudText>
+                } else {
+                    <MudTable Items="@clients" Dense="true" Hover="true">
+                        <HeaderContent>
+                            <MudTh>IP</MudTh>
+                            <MudTh>Mount</MudTh>
+                            <MudTh>Player</MudTh>
+                            <MudTh></MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@context.IpAddress</MudTd>
+                            <MudTd>/@context.MountPoint</MudTd>
+                            <MudTd>@context.UserAgent</MudTd>
+                            <MudTd>
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Error"
+                                               OnClick="@(() => Hub.DisconnectClient(context.ClientId))" />
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </MudCardContent>
+        </MudCard>
+        break;
+
+    case "card-playlist-manager":
+    case "card-playlist":
+        <MudCard Elevation="2" Class="mb-3">
+            <MudCardHeader>
+                <CardHeaderContent><MudText Typo="Typo.subtitle1"><b>Playlist &amp; Crate Manager</b></MudText></CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Loaded Tracks: @LocalPlayer.Playlist.Count</MudText>
+                @foreach (var t in LocalPlayer.Playlist.Take(12)) {
+                    <MudPaper Outlined="true" Class="pa-1 mb-1 d-flex align-center justify-space-between">
+                        <MudText Typo="Typo.caption" Class="text-truncate">@t.Title — @t.Artist</MudText>
+                        <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small" OnClick="@(() => LocalPlayer.PlayTrack(t))" />
+                    </MudPaper>
+                }
+            </MudCardContent>
+        </MudCard>
+        break;
+
+    case "card-station-settings":
+        var active = StationManager.GetActiveStation();
+        <MudCard Elevation="2" Class="mb-3">
+            <MudCardHeader>
+                <CardHeaderContent><MudText Typo="Typo.subtitle1"><b>Station Settings (@active.Config.Name)</b></MudText></CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudTextField T="string" Label="Station Name" @bind-Value="active.Config.Name" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2" />
+                <MudTextField T="string" Label="Mount Point" @bind-Value="active.Config.MountPoint" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2" />
+                <MudSelect T="AudioSourceType" Label="Audio Source" @bind-Value="active.Config.SourceType" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2">
+                    @foreach (var src in Enum.GetValues<AudioSourceType>()) {
+                        <MudSelectItem Value="@src">@src</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudTextField T="string" Label="Icecast Ingest Password" @bind-Value="active.Config.IngestPassword" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2" />
+                <MudStack Row="true" Justify="Justify.SpaceBetween">
+                    <MudSwitch T="bool" @bind-Value="active.Config.EnableChat" Label="Chat" Color="Color.Info" />
+                    <MudSwitch T="bool" @bind-Value="active.Config.EnableSongRequests" Label="Requests" Color="Color.Primary" />
+                </MudStack>
+            </MudCardContent>
+        </MudCard>
+        break;
+
+    case "card-voice-tracking":
+    case "card-multi-encoder":
+    case "card-rotation-rules":
+        <MudCard Elevation="2" Class="mb-3">
+            <MudCardHeader>
+                <CardHeaderContent><MudText Typo="Typo.subtitle1"><b>@ManageCardsModal.CardCatalog.GetValueOrDefault(CardId, CardId)</b></MudText></CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">SAM Pro module active and synchronized with studio pipeline.</MudText>
+            </MudCardContent>
+        </MudCard>
+        break;
+
+    default:
+        if (CardId.StartsWith("card-plugin-")) {
+            <MudCard Elevation="2" Class="mb-3">
+                <MudCardHeader>
+                    <CardHeaderContent><MudText Typo="Typo.subtitle1"><b>@ManageCardsModal.CardCatalog.GetValueOrDefault(CardId, CardId)</b></MudText></CardHeaderContent>
+                    <CardHeaderActions>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Secondary">PLUGIN</MudChip>
+                    </CardHeaderActions>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Configure plugin settings in ~/.gasp/plugins/</MudText>
+                </MudCardContent>
+            </MudCard>
+        }
+        break;
+}
+
+@code {
+    [Parameter, EditorRequired] public string CardId { get; set; } = string.Empty;
+    private string _relayUrl = string.Empty;
+    private string _newEventName = "Hourly ID";
+
+    private void AddRelay() {
+        if (string.IsNullOrWhiteSpace(_relayUrl)) return;
+        RelayService.AddStream(new RelayStreamConfig { Name = "Remote Relay", StreamUrl = _relayUrl.Trim(), IsEnabled = true });
+        _relayUrl = string.Empty;
+        Snackbar.Add("Relay stream added.", Severity.Success);
+    }
+
+    private void AddScheduledEvent() {
+        if (string.IsNullOrWhiteSpace(_newEventName)) return;
+        SchedulerService.Events.Add(new ScheduledEvent { Name = _newEventName.Trim() });
+        _newEventName = string.Empty;
+    }
+}

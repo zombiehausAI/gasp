@@ -1,0 +1,95 @@
+@inject LocalMusicPlayerService LocalPlayer
+@inject ILibraryDatabaseService LibraryDb
+@inject ILibraryIndexService LibraryScanner
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Row="true" Spacing="2" Class="mb-3" AlignItems="AlignItems.Center">
+            <MudTextField T="string" @bind-Value="_folderPath" Label="Music Folder Path" Placeholder="/home/user/Music"
+                          Variant="Variant.Outlined" Dense="true" Class="flex-grow-1" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.FolderOpen"
+                       OnClick="ScanFolderAsync" Disabled="_isScanning">
+                @(_isScanning ? "Scanning..." : "Scan Folder")
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="LoadAllToDeck">
+                Load All to Deck
+            </MudButton>
+        </MudStack>
+
+        <MudTextField T="string" @bind-Value="_searchQuery" Placeholder="Search title, artist, album..."
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      Variant="Variant.Outlined" Dense="true" Class="mb-3" Immediate="true" />
+
+        <MudTable Items="@FilteredTracks" Dense="true" Hover="true" FixedHeader="true" Height="420px">
+            <HeaderContent>
+                <MudTh>Title</MudTh>
+                <MudTh>Artist</MudTh>
+                <MudTh>Album</MudTh>
+                <MudTh>Duration</MudTh>
+                <MudTh>Action</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Title</MudTd>
+                <MudTd>@context.Artist</MudTd>
+                <MudTd>@context.Album</MudTd>
+                <MudTd>@context.FormattedDuration</MudTd>
+                <MudTd>
+                    <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small" Color="Color.Success"
+                                   OnClick="@(() => PlaySingle(context))" />
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private string _folderPath = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+    private string _searchQuery = string.Empty;
+    private bool _isScanning;
+
+    private IEnumerable<LocalPlaylistTrack> FilteredTracks {
+        get {
+            var all = LocalPlayer.Playlist;
+            if (string.IsNullOrWhiteSpace(_searchQuery)) {
+                return all.Take(200);
+            }
+            return all.Where(t =>
+                t.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) ||
+                t.Artist.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) ||
+                t.Album.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)).Take(200);
+        }
+    }
+
+    private async Task ScanFolderAsync() {
+        if (string.IsNullOrWhiteSpace(_folderPath) || !System.IO.Directory.Exists(_folderPath)) {
+            Snackbar.Add("Folder does not exist.", Severity.Warning);
+            return;
+        }
+        _isScanning = true;
+        try {
+            int added = await LocalPlayer.AddDirectoryAsync(_folderPath, recursive: true);
+            Snackbar.Add($"Added {added} tracks.", Severity.Success);
+        } finally {
+            _isScanning = false;
+        }
+    }
+
+    private void LoadAllToDeck() {
+        if (LocalPlayer.Playlist.Count > 0) {
+            LocalPlayer.PlayTrack(0);
+            Snackbar.Add("Started playback from library.", Severity.Success);
+        }
+    }
+
+    private void PlaySingle(LocalPlaylistTrack track) {
+        LocalPlayer.PlayTrack(track);
+    }
+
+    private void Close() => MudDialog.Close();
+}

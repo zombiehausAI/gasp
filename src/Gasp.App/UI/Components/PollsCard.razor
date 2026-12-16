@@ -1,0 +1,45 @@
+@inject HttpStreamServer StreamServer
+@inject ISnackbar Snackbar
+
+<MudCard Elevation="2" Class="mb-3">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <MudIcon Icon="@Icons.Material.Filled.Poll" Color="Color.Primary" Size="Size.Small" />
+                <MudText Typo="Typo.subtitle1"><b>DJ Live Polls &amp; Battles</b></MudText>
+            </MudStack>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudTextField T="string" @bind-Value="_question" Label="Poll Question" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2" />
+        <MudGrid Spacing="1" Class="mb-2">
+            <MudItem xs="6">
+                <MudTextField T="string" @bind-Value="_optA" Label="Option A" Margin="Margin.Dense" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudTextField T="string" @bind-Value="_optB" Label="Option B" Margin="Margin.Dense" Variant="Variant.Outlined" />
+            </MudItem>
+        </MudGrid>
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="LaunchPoll">Launch Poll</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="ClosePoll">End Poll</MudButton>
+        </MudStack>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private string _question = "Next track genre?";
+    private string _optA = "Synthwave";
+    private string _optB = "Lo-Fi Beats";
+
+    private void LaunchPoll() {
+        if (string.IsNullOrWhiteSpace(_question)) return;
+        StreamServer.CreatePoll(_question, new List<string> { _optA, _optB });
+        Snackbar.Add("Live poll launched to web listeners.", Severity.Success);
+    }
+
+    private void ClosePoll() {
+        StreamServer.EndPoll();
+        Snackbar.Add("Live poll ended.", Severity.Info);
+    }
+}

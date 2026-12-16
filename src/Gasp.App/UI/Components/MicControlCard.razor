@@ -1,0 +1,98 @@
+@inject MicrophoneCaptureService MicService
+@inject AudioDuckingMixer Mixer
+@inject IProfileManager ProfileManager
+
+<MudCard Elevation="2" Class="mb-3">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <MudIcon Icon="@Icons.Material.Filled.Mic" Color="@(_isMicLive ? Color.Error : Color.Default)" Size="Size.Small" />
+                <MudText Typo="Typo.subtitle1"><b>Microphone &amp; Voice FX</b></MudText>
+            </MudStack>
+        </CardHeaderContent>
+        <CardHeaderActions>
+            <MudChip T="string" Size="Size.Small" Color="@(_isMicLive ? Color.Error : Color.Default)">
+                @(_isMicLive ? "ON AIR" : "MUTED")
+            </MudChip>
+        </CardHeaderActions>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudSelect T="string" Label="Input Source" Value="_selectedDeviceId" ValueChanged="OnDeviceChanged"
+                   Dense="true" Variant="Variant.Outlined" Class="mb-2">
+            <MudSelectItem Value="@string.Empty">System Default Mic</MudSelectItem>
+            @foreach (var dev in _devices) {
+                <MudSelectItem Value="@dev.Id">@dev.Name</MudSelectItem>
+            }
+        </MudSelect>
+
+        <MudSelect T="string" Label="Voice Effect" Value="@MicService.CurrentEffect"
+                   ValueChanged="OnEffectChanged" Dense="true" Variant="Variant.Outlined" Class="mb-3">
+            @foreach (var fx in Enum.GetNames<VoiceEffect>()) {
+                <MudSelectItem Value="@fx">@fx</MudSelectItem>
+            }
+        </MudSelect>
+
+        <MudProgressLinear Color="@(_isMicLive ? Color.Error : Color.Info)" Value="@(MicService.InputLevel * 100.0)" Class="mb-3" />
+
+        <MudStack Row="true" Spacing="2" Class="mb-2">
+            <MudButton Variant="Variant.Filled" Color="@(_isMicLive ? Color.Error : Color.Primary)"
+                       FullWidth="true" StartIcon="@Icons.Material.Filled.RecordVoiceOver" OnClick="ToggleMicLive">
+                @(_isMicLive ? "MUTE MIC" : "TALK (ON AIR)")
+            </MudButton>
+        </MudStack>
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+            <MudSwitch T="bool" Value="@MicService.IsMonitoring" ValueChanged="OnMonitorChanged" Label="Sidetone" Color="Color.Info" />
+            <MudSwitch T="bool" Value="@MicService.IsMicTestMode" ValueChanged="OnMicTestChanged" Label="Off-Air Test" Color="Color.Warning" />
+        </MudStack>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private List<MicrophoneDevice> _devices = new();
+    private string _selectedDeviceId = string.Empty;
+    private bool _isMicLive;
+
+    protected override void OnInitialized() {
+        _devices = MicService.GetDevices().ToList();
+        _selectedDeviceId = ProfileManager.CurrentProfile.SelectedMicrophoneId ?? string.Empty;
+    }
+
+    private void OnDeviceChanged(string id) {
+        _selectedDeviceId = id;
+        ProfileManager.CurrentProfile.SelectedMicrophoneId = id;
+        if (_isMicLive || MicService.IsMicTestMode) {
+            MicService.StartCapture(string.IsNullOrEmpty(id) ? null : id);
+        }
+    }
+
+    private void OnEffectChanged(string fx) {
+        MicService.CurrentEffect = fx;
+    }
+
+    private void ToggleMicLive() {
+        _isMicLive = !_isMicLive;
+        Mixer.LatchActive = _isMicLive;
+        if (_isMicLive) {
+            MicService.StartCapture(string.IsNullOrEmpty(_selectedDeviceId) ? null : _selectedDeviceId);
+        } else if (!MicService.IsMicTestMode) {
+            MicService.StopCapture();
+        }
+    }
+
+    private void OnMonitorChanged(bool val) {
+        MicService.IsMonitoring = val;
+        if (!val) {
+            MicService.StopMonitoringPlayback();
+        }
+    }
+
+    private void OnMicTestChanged(bool val) {
+        MicService.IsMicTestMode = val;
+        if (val) {
+            MicService.StartCapture(string.IsNullOrEmpty(_selectedDeviceId) ? null : _selectedDeviceId);
+        } else if (!_isMicLive) {
+            MicService.StopCapture();
+        }
+    }
+}

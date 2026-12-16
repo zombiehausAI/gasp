@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title id="webTitle">Gasp - Live Broadcast</title>
+    <link id="pwaManifestLink" rel="manifest" href="/manifest.webmanifest?v=1.2.3">
+    <link rel="icon" type="image/svg+xml" href="/assets/icon.svg?v=1.2.3">
+    <link rel="alternate icon" type="image/x-icon" href="/favicon.ico?v=1.2.3">
+    <link rel="apple-touch-icon" href="/assets/icon-192.png?v=1.2.3">
+    <meta name="theme-color" content="#0d0f12">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta id="appleAppTitle" name="apple-mobile-web-app-title" content="Gasp">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/assets/player.css">
+    <style>
+        .station-channel-dial {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            margin-right: 12px;
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid var(--card-border, #1e293b);
+            padding: 3px 8px;
+            border-radius: 999px;
+            backdrop-filter: blur(8px);
+        }
+        .channel-dial-label {
+            font-size: 9px;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            color: var(--text-dim, #64748b);
+            text-transform: uppercase;
+        }
+        .channel-dial-pills {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .channel-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-bright, #f1f5f9);
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .channel-pill:hover {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.25);
+        }
+        .channel-pill.active {
+            background: var(--accent-color, #00d2ff);
+            color: var(--accent-contrast, #050b14);
+            border-color: var(--accent-color, #00d2ff);
+            box-shadow: 0 0 12px var(--accent-glow-subtle, rgba(0, 210, 255, 0.4));
+        }
+        .channel-pill-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #94a3b8;
+        }
+        .channel-pill-dot.live {
+            background: #10b981;
+            box-shadow: 0 0 6px #10b981;
+        }
+        .channel-pill.active .channel-pill-dot.live {
+            background: #ffffff;
+            box-shadow: 0 0 6px #ffffff;
+        }
+        .channel-pill-dot.offline {
+            background: #64748b;
+        }
+    </style>
+</head>
+<body>
+    <!-- Dynamic Ambient Backdrop (Driven by album art dominant colors when enabled by owner) -->
+    <div class="ambient-backdrop" id="ambientBackdrop">
+        <div class="ambient-backdrop-inner"></div>
+    </div>
+
+    <!-- Optional Top Station Banner (Displayed only when configured by station owner) -->
+    <div class="station-banner-wrap" id="stationBannerWrap" style="display: none;">
+        <div class="station-banner-inner">
+            <img id="stationBannerImg" class="station-banner-img" src="" alt="Station Banner" />
+            <div class="station-banner-gradient"></div>
+        </div>
+    </div>
+
+    <!-- Top Navigation Header -->
+    <header class="player-header">
+        <div class="header-left">
+            <span class="station-brand" id="stationBrand">GASP</span>
+            <div class="on-air-pill" id="onAirPill">
+                <span class="pill-dot"></span>
+                <span class="pill-text">ON AIR</span>
+                <span class="broadcast-waves">((•))</span>
+            </div>
+        </div>
+
+        <div class="header-center">
+            <div class="clock-pill" id="liveClock">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+                <span id="clockTime">--:--:--</span>
+            </div>
+        </div>
+
+        <div class="header-right">
+            <div class="station-channel-dial" id="stationChannelDial" style="display: none;">
+                <span class="channel-dial-label">CHANNELS</span>
+                <div class="channel-dial-pills" id="channelDialPills"></div>
+            </div>
+            <nav class="nav-links" id="navLinksContainer"></nav>
+            <div class="header-icons">
+                <button class="layout-reset-btn" id="layoutResetBtn" title="Reset Card Layout to Default">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                        <path d="M3 3v5h5"></path>
+                    </svg>
+                    <span>Reset Layout</span>
+                </button>
+                <button class="icon-btn tv-mode-btn" id="tvModeBtn" title="Party / TV Full-Screen Mode" aria-label="Toggle TV Mode">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="7" width="20" height="15" rx="2" ry="2"></rect>
+                        <polyline points="17 2 12 7 7 2"></polyline>
+                    </svg>
+                </button>
+                <button class="icon-btn pwa-install-btn" id="pwaInstallBtn" title="Install Gasp as Desktop or Mobile App" style="display: none;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span class="pwa-btn-text">Install App</span>
+                </button>
+                <button class="icon-btn" title="Listeners">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="9" cy="7" r="4"></circle>
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                    </svg>
+                    <span id="listenerCount" style="font-size: 12px; margin-left: 4px; font-weight: 600;">68</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="player-main-container" id="playerMainContainer">
+        <!-- LEFT: Primary Broadcast Player Card -->
+        <section class="broadcast-player-card" id="primaryPlayerCard" data-card-id="card-player">
+            <div class="player-card-header">
+                <div class="player-card-header-left">
+                    <span class="card-drag-handle" title="Drag to rearrange card" aria-label="Drag to rearrange card">⠿</span>
+                    <h3 class="player-card-title">Live Broadcast Player</h3>
+                </div>
+                <div class="player-card-actions">
+                    <button type="button" class="card-collapse-btn" data-action="collapse" title="Collapse / Expand card" aria-label="Collapse / Expand card">−</button>
+                </div>
+            </div>
+            <div class="player-top-row">
+                <!-- Album Artwork -->
+                <div class="album-art-wrap">
+                    <div class="album-art-image loading" id="albumArt">
+                        <!-- Dynamic Loading Animation (shown when awaiting info) -->
+                        <div class="album-art-loader" id="albumLoader">
+                            <div class="loader-radar">
+                                <span class="radar-ring"></span>
+                                <span class="radar-ring"></span>
+                                <span class="radar-ring"></span>
+                                <div class="loader-icon">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <path d="M9 18V5l12-2v13"></path>
+                                        <circle cx="6" cy="18" r="3"></circle>
+                                        <circle cx="18" cy="16" r="3"></circle>
+                                    </svg>
+                                </div>
+                            </div>
+                            <span class="loader-text">Awaiting Track...</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Track & Show Metadata + Live Waveform -->
+                <div class="meta-and-waveform meta-loading" id="metaContainer">
+                    <div class="meta-header-icons">
+                        <div class="meta-tags-group">
+                            <span class="genre-tag" id="trackGenre">Live Radio</span>
+                            <span class="stream-quality-pill" id="streamQualityPill" title="Broadcast Format & Bitrate">
+                                <span class="quality-format" id="streamFormat">MP3</span>
+                                <span class="quality-separator">•</span>
+                                <span class="quality-bitrate" id="streamBitrate">128 kbps</span>
+                            </span>
+                            <button type="button" class="direct-stream-pill" id="directStreamPill" title="Get Direct Audio Stream URL for VLC, Games, External Players">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                                </svg>
+                                <span>Direct Stream</span>
+                            </button>
+                        </div>
+                        <div class="top-action-icons">
+                            <button class="action-icon-btn direct-stream-btn" id="directStreamBtn" title="Direct Stream URL (VLC, Games, Media Players)" aria-label="Direct Audio Stream URL">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                                </svg>
+                            </button>
+                            <button class="action-icon-btn lyrics-toggle-btn" id="lyricsToggleBtn" title="Song Lyrics" aria-label="View Song Lyrics">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M9 18V5l12-2v13"></path>
+                                    <circle cx="6" cy="18" r="3"></circle>
+                                    <circle cx="18" cy="16" r="3"></circle>
+                                </svg>
+                            </button>
+                            <button class="action-icon-btn history-toggle-btn" id="historyToggleBtn" title="Recently Played Tracks" aria-label="View Recently Played Tracks">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="10"></circle>
+                                    <polyline points="12 6 12 12 16 14"></polyline>
+                                </svg>
+                            </button>
+                            <button class="action-icon-btn top-speaker-btn" id="topSpeakerBtn" title="Mute / Unmute Audio (M)" aria-label="Mute or Unmute Stream">
+                                <svg class="icon-top-vol-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                                </svg>
+                                <svg class="icon-top-vol-mute" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display: none;">
+                                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                                    <line x1="23" y1="9" x2="17" y2="15"></line>
+                                    <line x1="17" y1="9" x2="23" y2="15"></line>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <h1 class="track-title" id="trackTitleContainer">
+                        <a id="trackTitleLink" href="#" target="_blank" rel="noopener noreferrer" class="track-title-link" title="Search song on Google">
+                            <span id="trackTitle">Awaiting Track Info...</span>
+                            <svg class="song-search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                        </a>
+                    </h1>
+                    <h2 class="track-artist" id="trackArtist">LIVE BROADCAST</h2>
+                    <div class="show-subtitle" id="showSubtitle">Live Studio Transmission</div>
+
+                    <!-- B2B Stage Presence / Now on the Decks Badge -->
+                    <div class="decks-presence-badge" id="decksPresenceBadge" style="display: none;">
+                        <div class="dj-avatar-cluster" id="djAvatarCluster">
+                            <img id="hostDjAvatar" class="stage-avatar host-avatar" src="/icon.svg" alt="Host DJ" title="Host DJ" onerror="this.onerror=null;this.src='/icon.svg';" />
+                            <img id="guestDjAvatar" class="stage-avatar guest-avatar b2b-active" src="/icon.svg" alt="Guest DJ" title="Guest DJ" style="display: none;" onerror="this.onerror=null;this.src='/icon.svg';" />
+                        </div>
+                        <div class="stage-info">
+                            <span class="stage-label" id="stageLabel">NOW ON THE DECKS</span>
+                            <span class="active-dj-name" id="activeDjName">DJ Host</span>
+                        </div>
+                        <button type="button" class="guest-bio-btn" id="guestBioBtn" title="View Guest DJ Profile & Socials" style="display: none;">
+                            Profile
+                        </button>
+                    </div>
+
+                    <!-- Live Song Reactions (Thumbs Up, Love, Thumbs Down) -->
+                    <div class="song-reactions-bar" id="songReactionsBar">
+                        <span class="reactions-label">React to Track:</span>
+                        <div class="reactions-buttons">
+                            <button class="reaction-btn" id="btnReactionThumbsUp" data-reaction="thumbs_up" title="Thumbs Up this song">
+                                <span class="reaction-emoji">👍</span>
+                                <span class="reaction-count" id="countThumbsUp">0</span>
+                            </button>
+                            <button class="reaction-btn reaction-love" id="btnReactionLove" data-reaction="heart" title="Love this song">
+                                <span class="reaction-emoji">❤️</span>
+                                <span class="reaction-count" id="countHeart">0</span>
+                            </button>
+                            <button class="reaction-btn" id="btnReactionThumbsDown" data-reaction="thumbs_down" title="Thumbs Down this song">
+                                <span class="reaction-emoji">👎</span>
+                                <span class="reaction-count" id="countThumbsDown">0</span>
+                            </button>
+                            <button class="reaction-btn reaction-party" id="btnReactionParty" title="Trigger Party Celebration Pyro!">
+                                <span class="reaction-emoji">🎉</span>
+                                <span class="reaction-count" id="countParty">PARTY</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Live Visualizer & Multi-Mode Reaction Offers -->
+                    <div class="visualizer-wrapper">
+                        <div class="visualizer-toolbar">
+                            <span class="visualizer-title">Audio Reaction</span>
+                            <div class="vis-modes-group" id="visModeGroup">
+                                <button class="vis-mode-btn active" data-mode="bars" title="Classic Dynamic Equalizer Bars">📊 Bars</button>
+                                <button class="vis-mode-btn" data-mode="wave" title="Smooth Oscilloscope Waveform">📈 Wave</button>
+                                <button class="vis-mode-btn" data-mode="spectrum" title="Multi-Frequency Harmonic Spectrum">🌈 Spectrum</button>
+                                <button class="vis-mode-btn" data-mode="pulse" title="Rhythmic Radial Bass Pulse">✨ Pulse</button>
+                            </div>
+                        </div>
+                        <div class="waveform-container" id="visualizerContainer">
+                            <canvas id="visualizerCanvas"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Song Tracker / Timeline Progress Bar -->
+            <div class="scrub-container" id="songTrackerContainer" title="Song Progress Tracker">
+                <div class="scrub-track" id="scrubTrack">
+                    <div class="scrub-fill" id="scrubFill">
+                        <div class="scrub-thumb"></div>
+                    </div>
+                </div>
+                <div class="time-readout">
+                    <span id="currentTime">0:00</span>
+                    <span id="totalTime">0:00</span>
+                </div>
+            </div>
+
+            <!-- Bottom Transport & Volume Controls -->
+            <div class="player-bottom-bar">
+                <a id="bottomTrackLink" href="#" target="_blank" rel="noopener noreferrer" class="bottom-track-link" title="Search song on Google">
+                    <div class="bottom-track-name" id="bottomTrackName">Awaiting Stream...</div>
+                </a>
+
+                <div class="center-playback-controls">
+                    <!-- Huge Glowing Circular Play/Pause Button -->
+                    <button class="large-play-button" id="playBtn" title="Play Live Stream">
+                        <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor">
+                            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                        </svg>
+                        <svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor" style="display: none;">
+                            <rect x="6" y="4" width="4" height="16"></rect>
+                            <rect x="14" y="4" width="4" height="16"></rect>
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="volume-and-settings">
+                    <button class="action-icon-btn" id="volumeBtn" title="Mute / Unmute">
+                        <svg class="icon-vol-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        </svg>
+                        <svg class="icon-vol-mute" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display: none;">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                            <line x1="23" y1="9" x2="17" y2="15"></line>
+                            <line x1="17" y1="9" x2="23" y2="15"></line>
+                        </svg>
+                    </button>
+                    <input type="range" class="volume-slider" id="volumeSlider" min="0" max="1" step="0.01" value="0.85">
+                </div>
+            </div>
+
+            <audio id="audioElement" preload="none" crossorigin="anonymous"></audio>
+        </section>
+
+        <!-- RIGHT: Live Queue, Requests, Chat & History Cards -->
+        <aside class="sidebar-cards" id="sidebarCardsContainer">
+            <!-- LIVE DJ POLL / TRACK BATTLE -->
+            <div id="livePollContainer" class="sidebar-card live-poll-card" data-card-id="card-poll" style="display: none;"></div>
+
+            <!-- UPCOMING: LIVE QUEUE -->
+            <div class="sidebar-card" id="queueCard" data-card-id="card-queue">
+                <div class="player-card-header">
+                    <div class="player-card-header-left">
+                        <span class="card-drag-handle" title="Drag to rearrange card" aria-label="Drag to rearrange card">⠿</span>
+                        <h3 class="player-card-title">Upcoming: Live Queue</h3>
+                    </div>
+                    <div class="player-card-actions">
+                        <button type="button" class="card-collapse-btn" data-action="collapse" title="Collapse / Expand card" aria-label="Collapse / Expand card">−</button>
+                    </div>
+                </div>
+                <ul class="queue-list" id="queueList">
+                    <li class="queue-item" style="color: #64748b; font-style: italic; justify-content: center;">
+                        <span>No listener requests pending</span>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- REQUEST A SONG -->
+            <div class="sidebar-card" id="songRequestCard" data-card-id="card-request">
+                <div class="player-card-header">
+                    <div class="player-card-header-left">
+                        <span class="card-drag-handle" title="Drag to rearrange card" aria-label="Drag to rearrange card">⠿</span>
+                        <h3 class="player-card-title">Request a Song</h3>
+                        <span class="chat-status-pill" id="requestStatusPill">OPEN</span>
+                    </div>
+                    <div class="player-card-actions">
+                        <button type="button" class="card-collapse-btn" data-action="collapse" title="Collapse / Expand card" aria-label="Collapse / Expand card">−</button>
+                    </div>
+                </div>
+                <div class="chat-disabled-banner" id="requestDisabledBanner" style="display: none; margin-top: 8px;">
+                    Song requests are currently paused by the station host
+                </div>
+                <form id="requestForm" class="request-form" style="margin-top: 8px;">
+                    <input type="text" id="requestInput" class="request-input" placeholder="Enter Song Title & Artist..." required autocomplete="off">
+                    <input type="text" id="dedicationInput" class="request-input request-dedication-input" placeholder="Dedicate to someone (e.g. Maria, Mom, Crew)..." autocomplete="off" maxlength="60">
+                    <button type="submit" class="submit-request-btn" id="submitRequestBtn">SUBMIT REQUEST</button>
+                </form>
+                <div id="requestSuccess" class="request-success-msg" style="display: none;">Request & dedication submitted to DJ!</div>
+            </div>
+
+            <!-- LIVE STATION CHAT -->
+            <div class="sidebar-card chat-card" id="chatCard" data-card-id="card-chat">
+                <div class="player-card-header">
+                    <div class="player-card-header-left">
+                        <span class="card-drag-handle" title="Drag to rearrange card" aria-label="Drag to rearrange card">⠿</span>
+                        <h3 class="player-card-title">Live Station Chat</h3>
+                        <span class="chat-status-pill" id="chatStatusPill">LIVE</span>
+                    </div>
+                    <div class="player-card-actions">
+                        <button type="button" class="card-collapse-btn" data-action="collapse" title="Collapse / Expand card" aria-label="Collapse / Expand card">−</button>
+                    </div>
+                </div>
+                
+                <div class="chat-disabled-banner" id="chatDisabledBanner" style="display: none;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+                    </svg>
+                    <span>Chat paused by host</span>
+                </div>
+
+                <div class="chat-disabled-banner chat-banned-banner" id="chatBannedBanner" style="display: none;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+                    </svg>
+                    <span>You have been banned from station chat</span>
+                </div>
+
+                <div class="chat-messages-container" id="chatMessagesContainer">
+                    <div class="chat-messages-list" id="chatMessagesList">
+                        <div class="chat-empty-hint" id="chatEmptyHint">Welcome! Say hello to the DJ and listeners.</div>
+                    </div>
+                </div>
+
+                <form id="chatForm" class="chat-form">
+                    <div class="chat-sender-row">
+                        <span class="chat-sender-label">Nickname:</span>
+                        <input type="text" id="chatNicknameInput" class="chat-nickname-input" placeholder="Anonymous" maxlength="24" title="Change your anonymous chat handle">
+                    </div>
+                    <div class="chat-input-row">
+                        <div class="chat-input-wrapper">
+                            <input type="text" id="chatMessageInput" class="chat-message-input" placeholder="Type a message..." maxlength="300" required autocomplete="off">
+                            <button type="button" class="chat-emoji-toggle-btn" id="chatEmojiToggleBtn" title="Choose emoji" aria-label="Choose emoji" tabindex="0">
+                                <span class="emoji-face">😊</span>
+                            </button>
+                        </div>
+                        <button type="submit" class="chat-send-btn" id="chatSendBtn" title="Send message" aria-label="Send message">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <line x1="22" y1="2" x2="11" y2="13"></line>
+                                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="chat-emoji-picker" id="chatEmojiPicker" style="display: none;" aria-hidden="true">
+                        <div class="chat-emoji-header">
+                            <span class="chat-emoji-title">Emojis</span>
+                            <span class="chat-emoji-hint">:O, :), :D, &lt;3 autoconvert</span>
+                        </div>
+                        <div class="chat-emoji-grid" id="chatEmojiGrid">
+                            <button type="button" class="chat-emoji-item" data-emoji="😮" title=":O">😮</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="😊" title=":)">😊</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="😀" title=":D">😀</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="😉" title=";)">😉</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="😛" title=":P">😛</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="😎" title="B)">😎</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="😢" title=":(">😢</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="😭" title=":'(">😭</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="😆" title="XD">😆</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="😐" title=":|">😐</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="❤️" title="<3">❤️</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="💔" title="</3">💔</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="🔥" title=":fire:">🔥</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="👍" title=":thumbsup:">👍</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="👎" title=":thumbsdown:">👎</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="👏" title=":clap:">👏</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="🎉" title=":party:">🎉</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="🎵" title=":music:">🎵</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="📻" title=":radio:">📻</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="🚀" title=":rocket:">🚀</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="💯" title=":100:">💯</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="💀" title=":skull:">💀</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="⭐" title=":star:">⭐</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="👀" title=":eyes:">👀</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="✨" title=":sparkles:">✨</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="👋" title=":wave:">👋</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="😍" title="love">😍</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="🤔" title="thinking">🤔</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="🥳" title="partying">🥳</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="🤘" title="rock on">🤘</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="🍻" title="cheers">🍻</button>
+                            <button type="button" class="chat-emoji-item" data-emoji="⚡" title="lightning">⚡</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- RECENTLY PLAYED -->
+            <div class="sidebar-card history-card" id="historyCard" data-card-id="card-history">
+                <div class="player-card-header">
+                    <div class="player-card-header-left">
+                        <span class="card-drag-handle" title="Drag to rearrange card" aria-label="Drag to rearrange card">⠿</span>
+                        <h3 class="player-card-title">Recently Played</h3>
+                        <span class="history-count-pill" id="historyCountPill">0 TRACKS</span>
+                    </div>
+                    <div class="player-card-actions">
+                        <button type="button" class="card-collapse-btn" data-action="collapse" title="Collapse / Expand card" aria-label="Collapse / Expand card">−</button>
+                    </div>
+                </div>
+
+                <div class="history-messages-container" id="historyMessagesContainer">
+                    <div class="history-empty" id="historyEmptyHint">No recently played songs yet this session.</div>
+                    <div class="history-items-list" id="historyItemsList"></div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- CHAT RULES AGREEMENT MODAL (Shown only once on listener's first chat submission) -->
+    <div class="chat-rules-modal-overlay" id="chatRulesModal" style="display: none;">
+        <div class="chat-rules-card">
+            <div class="chat-rules-header">
+                <div class="chat-rules-badge">STATION CHAT</div>
+                <h2 class="chat-rules-title">Community Guidelines</h2>
+                <p class="chat-rules-subtitle">Please review and agree to our station chat rules before posting for the first time.</p>
+            </div>
+            <div class="chat-rules-list">
+                <div class="chat-rule-item">
+                    <span class="chat-rule-icon">🤝</span>
+                    <div class="chat-rule-body">
+                        <strong>Be Respectful</strong>
+                        <p>Treat the broadcaster and other listeners with kindness. Harassment, hate speech, or abuse will result in an immediate ban.</p>
+                    </div>
+                </div>
+                <div class="chat-rule-item">
+                    <span class="chat-rule-icon">✨</span>
+                    <div class="chat-rule-body">
+                        <strong>Keep Good Vibes</strong>
+                        <p>Keep the music conversation enjoyable for everyone. No vulgarity, explicit content, or disruptive behavior.</p>
+                    </div>
+                </div>
+                <div class="chat-rule-item">
+                    <span class="chat-rule-icon">🚫</span>
+                    <div class="chat-rule-body">
+                        <strong>No Spam or Advertising</strong>
+                        <p>Do not flood the chat with repeated messages, unsolicited URLs, or unauthorized self-promotion.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="chat-rules-actions">
+                <button type="button" class="chat-rules-agree-btn" id="chatRulesAgreeBtn">I Agree & Send</button>
+                <button type="button" class="chat-rules-cancel-btn" id="chatRulesCancelBtn">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- DIRECT AUDIO STREAM MODAL (For VLC, Games, External Streamers) -->
+    <div class="direct-stream-modal-overlay" id="directStreamModal" style="display: none;">
+        <div class="direct-stream-card">
+            <div class="direct-stream-header">
+                <div class="direct-stream-header-top">
+                    <div class="direct-stream-badge">
+                        <span class="live-dot-pulse"></span>
+                        DIRECT AUDIO STREAM
+                    </div>
+                    <button type="button" class="direct-stream-close-btn" id="directStreamCloseBtn" title="Close modal" aria-label="Close">✕</button>
+                </div>
+                <h2 class="direct-stream-title">Direct Stream Link</h2>
+                <p class="direct-stream-subtitle">Stream our live audio directly into external media players, games, and streaming bots without keeping a browser open.</p>
+            </div>
+
+            <div class="direct-stream-url-box">
+                <label class="direct-stream-label" for="directStreamUrlInput">Direct Audio Stream URL</label>
+                <div class="direct-stream-input-group">
+                    <input type="text" class="direct-stream-input" id="directStreamUrlInput" readonly spellcheck="false" value="" />
+                    <button type="button" class="direct-stream-copy-btn" id="directStreamCopyBtn" title="Copy stream URL to clipboard">
+                        <svg class="copy-icon-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                        </svg>
+                        <span id="directStreamCopyBtnText">Copy URL</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="direct-stream-links-row">
+                <a href="#" id="directStreamOpenTabLink" target="_blank" rel="noopener noreferrer" class="direct-stream-action-link" title="Open audio stream in browser tab">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                        <polyline points="15 3 21 3 21 9"></polyline>
+                        <line x1="10" y1="14" x2="21" y2="3"></line>
+                    </svg>
+                    Open in New Tab
+                </a>
+                <a href="/listen.m3u" id="directStreamM3uLink" download="gasp_live.m3u" class="direct-stream-action-link" title="Download .m3u playlist for VLC, Winamp, Foobar2000">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    Download .M3U Playlist
+                </a>
+            </div>
+
+            <div class="direct-stream-guide-section">
+                <div class="direct-stream-guide-title">QUICK APP SETUP GUIDE</div>
+                <div class="direct-stream-guide-grid">
+                    <div class="direct-stream-guide-card">
+                        <div class="guide-card-icon">📻</div>
+                        <div class="guide-card-content">
+                            <strong>VLC Media Player</strong>
+                            <p>Press <kbd>Ctrl</kbd>+<kbd>N</kbd> (<em>Media ➔ Open Network Stream</em>), paste the URL above, and press <strong>Play</strong>.</p>
+                        </div>
+                    </div>
+                    <div class="direct-stream-guide-card">
+                        <div class="guide-card-icon">🚚</div>
+                        <div class="guide-card-content">
+                            <strong>Euro Truck / ATS Radio</strong>
+                            <p>Paste into your <code>live_streams.sii</code> config file to listen to this live station inside the truck cabin.</p>
+                        </div>
+                    </div>
+                    <div class="direct-stream-guide-card">
+                        <div class="guide-card-icon">🎮</div>
+                        <div class="guide-card-content">
+                            <strong>Games & Discord Bots</strong>
+                            <p>Paste the direct stream link into GTA V custom radio, Discord music bots, or media players like Foobar2000 & Winamp.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="direct-stream-footer">
+                <span class="direct-stream-meta-note" id="directStreamMetaNote">Live Audio Feed • Real-time Low-Latency</span>
+                <button type="button" class="direct-stream-done-btn" id="directStreamDoneBtn">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PRIVATE STREAM OVERLAY (Shown when owner restricts broadcast to local network only) -->
+    <div class="private-stream-overlay" id="privateStreamOverlay" style="display: none;">
+        <div class="private-stream-card">
+            <div class="private-lock-icon">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+            </div>
+            <div class="private-badge">PRIVATE BROADCAST</div>
+            <h2 class="private-title" id="privateStationTitle">Private Stream</h2>
+            <p class="private-desc">This live broadcast is currently restricted to local network listeners only.</p>
+            <div class="private-hint">Connect via the local Wi-Fi or LAN network to tune into the live audio and studio features.</div>
+        </div>
+    </div>
+
+    <!-- LIVE SYNCED / PLAIN LYRICS DRAWER -->
+    <div class="lyrics-drawer-overlay" id="lyricsOverlay"></div>
+    <aside class="lyrics-drawer" id="lyricsDrawer" aria-label="Song Lyrics">
+        <div class="lyrics-header">
+            <div class="lyrics-title-group">
+                <h3 class="lyrics-heading">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 18V5l12-2v13"></path>
+                        <circle cx="6" cy="18" r="3"></circle>
+                        <circle cx="18" cy="16" r="3"></circle>
+                    </svg>
+                    Live Lyrics
+                </h3>
+                <span class="lyrics-subheading" id="lyricsTrackInfo">Awaiting song...</span>
+            </div>
+            <button class="lyrics-close-btn" id="lyricsCloseBtn" title="Close Lyrics" aria-label="Close Lyrics">✕</button>
+        </div>
+        <div class="lyrics-body" id="lyricsBody">
+            <div class="lyrics-empty" id="lyricsStatus">Play a song to load lyrics...</div>
+        </div>
+        <div class="lyrics-footer">
+            <span>Powered by LRCLIB</span>
+            <div class="lyrics-sync-controls" title="Adjust lyrics delay to match live stream audio buffer">
+                <button type="button" class="lyrics-sync-btn" id="lyricsSyncMinus" title="Delay lyrics highlight (-0.5s)">-</button>
+                <span class="lyrics-sync-label" id="lyricsSyncLabel">Sync: -2.0s</span>
+                <button type="button" class="lyrics-sync-btn" id="lyricsSyncPlus" title="Advance lyrics highlight (+0.5s)">+</button>
+            </div>
+            <span id="lyricsTypeBadge">Synced</span>
+        </div>
+    </aside>
+
+    <!-- STATION SCHEDULE & BROADCASTER BIO MODAL -->
+    <div class="station-modal-overlay" id="stationModalOverlay" style="display: none;">
+        <div class="station-modal-card">
+            <div class="station-modal-header">
+                <h3 class="station-modal-title" id="stationModalTitle">Station & Broadcaster</h3>
+                <button class="lyrics-close-btn" id="stationModalCloseBtn" title="Close" aria-label="Close">✕</button>
+            </div>
+            <div class="station-modal-body">
+                <div id="stationBioSection" style="display: none;">
+                    <div class="station-section-label">About the Host & Station</div>
+                    <p class="station-bio-text" id="stationBioText"></p>
+                </div>
+                <div id="stationScheduleSection" style="display: none;">
+                    <div class="station-section-label">Broadcast Schedule</div>
+                    <div class="station-schedule-box" id="stationScheduleText"></div>
+                </div>
+                <div id="stationSocialsSection" style="display: none;">
+                    <div class="station-section-label">Connect with the DJ</div>
+                    <div class="station-social-row" id="stationSocialRow"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- DJ HAND-OFF LIVE TOAST BANNER -->
+    <div class="dj-handoff-toast" id="djHandoffToast" style="display: none;">
+        <span class="toast-icon">⚡</span>
+        <div class="toast-content">
+            <span class="toast-title">DJ HAND-OFF</span>
+            <span class="toast-msg" id="djHandoffMsg">Now on the decks: Guest DJ</span>
+        </div>
+    </div>
+
+    <!-- GUEST DJ PROFILE MODAL -->
+    <div class="station-modal-overlay" id="guestDjModalOverlay" style="display: none;">
+        <div class="station-modal-card guest-dj-card">
+            <div class="station-modal-header">
+                <h3 class="station-modal-title">Guest DJ Profile</h3>
+                <button class="lyrics-close-btn" id="guestDjModalCloseBtn" title="Close" aria-label="Close">✕</button>
+            </div>
+            <div class="station-modal-body">
+                <div class="guest-dj-hero">
+                    <img id="guestDjModalAvatar" class="guest-modal-avatar" src="/icon.svg" alt="Guest DJ" onerror="this.onerror=null;this.src='/icon.svg';" />
+                    <div class="guest-modal-details">
+                        <h4 id="guestDjModalName" class="guest-modal-name">Guest DJ</h4>
+                        <span class="guest-modal-role">Live Guest Performer</span>
+                    </div>
+                </div>
+                <div id="guestDjBioSection" style="margin-top: 12px;">
+                    <div class="station-section-label">Biography</div>
+                    <p class="station-bio-text" id="guestDjBioText">Special guest session on the decks.</p>
+                </div>
+                <div id="guestDjSocialsSection" style="margin-top: 12px; display: none;">
+                    <div class="station-section-label">Connect with Guest DJ</div>
+                    <div class="station-social-row" id="guestDjSocialRow"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PARTY PARTICLES LAYER -->
+    <div class="party-particles-layer" id="partyParticlesLayer" aria-hidden="true"></div>
+
+    <script src="/assets/player.js"></script>
+</body>
+</html>

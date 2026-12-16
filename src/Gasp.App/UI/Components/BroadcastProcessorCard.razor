@@ -1,0 +1,37 @@
+@inject AudioDuckingMixer Mixer
+
+<MudCard Elevation="2" Class="mb-3">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <MudIcon Icon="@Icons.Material.Filled.GraphicEq" Color="Color.Secondary" Size="Size.Small" />
+                <MudText Typo="Typo.subtitle1"><b>FM Broadcast Processor &amp; Mastering</b></MudText>
+            </MudStack>
+        </CardHeaderContent>
+        <CardHeaderActions>
+            <MudSwitch T="bool" @bind-Value="Proc.IsEnabled" Color="Color.Success" />
+        </CardHeaderActions>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudSelect T="BroadcastProcessorPreset" Label="Mastering Preset" Value="Proc.Preset" ValueChanged="OnPresetChanged"
+                   Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2">
+            @foreach (var p in Enum.GetValues<BroadcastProcessorPreset>()) {
+                <MudSelectItem Value="@p">@p</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSlider T="float" @bind-Value="Proc.DriveDb" Min="-6f" Max="12f" Step="0.5f" Color="Color.Primary">
+            AGC Drive: @(Proc.DriveDb.ToString("F1")) dB
+        </MudSlider>
+        <MudSlider T="float" @bind-Value="Proc.TargetLufs" Min="-24f" Max="-10f" Step="0.5f" Color="Color.Warning">
+            Target Loudness: @(Proc.TargetLufs.ToString("F1")) LUFS
+        </MudSlider>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private BroadcastSoundProcessor Proc => Mixer.SoundProcessor;
+
+    private void OnPresetChanged(BroadcastProcessorPreset preset) {
+        Proc.ApplyPreset(preset);
+    }
+}

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=gasp
+Comment=Linux Broadcast Console & Streaming Station
+Exec=__EXEC_PATH__
+Icon=gasp
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Network;
+StartupNotify=true

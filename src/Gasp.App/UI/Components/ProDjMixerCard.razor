@@ -1,0 +1,151 @@
+@inject AudioDuckingMixer Mixer
+
+<MudCard Elevation="2" Class="mb-3">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <MudIcon Icon="@Icons.Material.Filled.Tune" Color="Color.Primary" Size="Size.Small" />
+                <MudText Typo="Typo.subtitle1"><b>Pro DJ Mixer &amp; 10-Band EQ</b></MudText>
+            </MudStack>
+        </CardHeaderContent>
+        <CardHeaderActions>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <MudSwitch T="bool" @bind-Value="Eq.EqBypass" Label="Bypass" Color="Color.Warning" />
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Secondary" OnClick="ResetFlat">Flat</MudButton>
+            </MudStack>
+        </CardHeaderActions>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudSelect T="string" Label="Pro DJ Preset" Value="_selectedPreset" ValueChanged="ApplyPreset"
+                   Margin="Margin.Dense" Variant="Variant.Outlined" Class="mb-2">
+            @foreach (var p in _presets.Keys) {
+                <MudSelectItem Value="@p">@p</MudSelectItem>
+            }
+        </MudSelect>
+
+        <svg viewBox="0 0 300 60" style="width:100%; height:60px; background:#0d1017; border-radius:6px; border:1px solid #262b38;" class="mb-2">
+            <line x1="0" y1="30" x2="300" y2="30" stroke="#2d3343" stroke-dasharray="3,3" stroke-width="1" />
+            <polyline fill="none" stroke="#3b82f6" stroke-width="2" points="@GetSvgPoints()" />
+        </svg>
+
+        <MudGrid Spacing="2" Class="mb-2">
+            <MudItem xs="4">
+                <MudSlider T="float" Value="Eq.MusicTrimDb" ValueChanged="@(v => { Eq.MusicTrimDb = v; Eq.RecalculateFilters(); })" Min="-12f" Max="12f" Step="0.5f" Color="Color.Primary">
+                    Trim: @(Eq.MusicTrimDb.ToString("F1"))dB
+                </MudSlider>
+            </MudItem>
+            <MudItem xs="4">
+                <MudSlider T="float" Value="Eq.MusicPan" ValueChanged="@(v => Eq.MusicPan = v)" Min="-1f" Max="1f" Step="0.05f" Color="Color.Info">
+                    Pan: @(Eq.MusicPan.ToString("F2"))
+                </MudSlider>
+            </MudItem>
+            <MudItem xs="4">
+                <MudSlider T="float" Value="Eq.MusicStereoWidth" ValueChanged="@(v => Eq.MusicStereoWidth = v)" Min="0f" Max="2f" Step="0.05f" Color="Color.Secondary">
+                    Width: @((Eq.MusicStereoWidth * 100).ToString("F0"))%
+                </MudSlider>
+            </MudItem>
+        </MudGrid>
+
+        <MudGrid Spacing="2" Class="mb-2">
+            <MudItem xs="4">
+                <MudSlider T="float" Value="Eq.LowGainDb" ValueChanged="@(v => { Eq.LowGainDb = v; Eq.RecalculateFilters(); })" Min="-26f" Max="6f" Step="0.5f" Color="Color.Error">
+                    Low: @(Eq.LowGainDb.ToString("F1"))dB
+                </MudSlider>
+            </MudItem>
+            <MudItem xs="4">
+                <MudSlider T="float" Value="Eq.MidGainDb" ValueChanged="@(v => { Eq.MidGainDb = v; Eq.RecalculateFilters(); })" Min="-26f" Max="6f" Step="0.5f" Color="Color.Warning">
+                    Mid: @(Eq.MidGainDb.ToString("F1"))dB
+                </MudSlider>
+            </MudItem>
+            <MudItem xs="4">
+                <MudSlider T="float" Value="Eq.HighGainDb" ValueChanged="@(v => { Eq.HighGainDb = v; Eq.RecalculateFilters(); })" Min="-26f" Max="6f" Step="0.5f" Color="Color.Info">
+                    High: @(Eq.HighGainDb.ToString("F1"))dB
+                </MudSlider>
+            </MudItem>
+        </MudGrid>
+
+        <MudSlider T="float" Value="Eq.ColorFilterKnob" ValueChanged="@(v => { Eq.ColorFilterKnob = v; Eq.RecalculateFilters(); })" Min="-100f" Max="100f" Step="2f" Color="Color.Warning" Class="mb-2">
+            Color Sweep (LPF &lt;--&gt; HPF): @(Eq.ColorFilterKnob.ToString("F0"))
+        </MudSlider>
+
+        <MudStack Row="true" Spacing="1" Class="mb-3" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+            <MudStack Row="true" Spacing="1">
+                <MudButton Size="Size.Small" Variant="@(Eq.LowKill ? Variant.Filled : Variant.Outlined)" Color="Color.Error" OnClick="@(() => { Eq.LowKill = !Eq.LowKill; Eq.RecalculateFilters(); })">LOW KILL</MudButton>
+                <MudButton Size="Size.Small" Variant="@(Eq.MidKill ? Variant.Filled : Variant.Outlined)" Color="Color.Error" OnClick="@(() => { Eq.MidKill = !Eq.MidKill; Eq.RecalculateFilters(); })">MID KILL</MudButton>
+                <MudButton Size="Size.Small" Variant="@(Eq.HighKill ? Variant.Filled : Variant.Outlined)" Color="Color.Error" OnClick="@(() => { Eq.HighKill = !Eq.HighKill; Eq.RecalculateFilters(); })">HIGH KILL</MudButton>
+            </MudStack>
+            <MudSwitch T="bool" @bind-Value="Eq.SoftLimiterEnabled" Label="Soft Limiter" Color="Color.Success" />
+        </MudStack>
+
+        <MudText Typo="Typo.caption" Color="Color.Secondary">10-Band ISO EQ (dB)</MudText>
+        <MudGrid Spacing="1">
+            @for (int i = 0; i < _bands.Length; i++) {
+                int idx = i;
+                <MudItem xs="2" sm="1" Class="d-flex flex-column align-center">
+                    <MudSlider T="float" Value="@Eq.Bands10Db[idx]" ValueChanged="@(v => OnEqBandChanged(idx, v))"
+                               Min="-12f" Max="12f" Step="0.5f" Vertical="true" Size="Size.Small" />
+                    <MudText Typo="Typo.caption">@_bands[idx]</MudText>
+                </MudItem>
+            }
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private static readonly string[] _bands = { "31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K" };
+    private string _selectedPreset = "Flat / Bypass";
+
+    private static readonly Dictionary<string, float[]> _presets = new() {
+        { "Flat / Bypass", new float[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+        { "Club / EDM Bass", new float[] { 6, 5, 3, 1, -1, 0, 2, 4, 5, 4 } },
+        { "Radio DJ Voice", new float[] { -4, -2, 1, 2, 1, 2, 4, 3, 2, 1 } },
+        { "Rock & Live", new float[] { 4, 3, 1, -1, -1, 1, 3, 4, 4, 3 } },
+        { "Warm Vinyl & Acoustic", new float[] { 3, 3, 2, 1, 0, 0, 1, 1, 0, -2 } },
+        { "Hip-Hop Thump", new float[] { 7, 6, 3, 0, -1, 0, 1, 2, 3, 2 } },
+        { "Lofi Lounge", new float[] { 2, 3, 2, 1, 0, -1, -2, -4, -6, -8 } },
+        { "Treble Sparkle", new float[] { -1, 0, 0, 0, 1, 2, 4, 6, 7, 6 } }
+    };
+
+    private DjEqualizerProcessor Eq => Mixer.DjEq;
+
+    private void ApplyPreset(string name) {
+        _selectedPreset = name;
+        if (_presets.TryGetValue(name, out var gains)) {
+            Eq.Is10BandMode = true;
+            for (int i = 0; i < 10; i++) {
+                Eq.Bands10Db[i] = gains[i];
+            }
+            Eq.RecalculateFilters();
+        }
+    }
+
+    private void OnEqBandChanged(int idx, float val) {
+        Eq.Is10BandMode = true;
+        Eq.Bands10Db[idx] = val;
+        Eq.RecalculateFilters();
+    }
+
+    private void ResetFlat() {
+        _selectedPreset = "Flat / Bypass";
+        Eq.MusicTrimDb = 0f;
+        Eq.MusicPan = 0f;
+        Eq.MusicStereoWidth = 1.0f;
+        Eq.LowGainDb = Eq.MidGainDb = Eq.HighGainDb = 0f;
+        Eq.ColorFilterKnob = 0f;
+        Eq.LowKill = Eq.MidKill = Eq.HighKill = false;
+        Array.Clear(Eq.Bands10Db);
+        Eq.RecalculateFilters();
+    }
+
+    private string GetSvgPoints() {
+        var pts = Eq.CalculateResponseCurve(60);
+        if (pts.Length == 0) return "0,30 300,30";
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < pts.Length; i++) {
+            float x = i * (300f / Math.Max(1, pts.Length - 1));
+            float y = Math.Clamp(30f - pts[i] * 1.5f, 2f, 58f);
+            sb.Append($"{x:F1},{y:F1} ");
+        }
+        return sb.ToString().Trim();
+    }
+}

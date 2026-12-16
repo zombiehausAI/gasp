@@ -1,0 +1,79 @@
+@inject LocalMusicPlayerService LocalPlayer
+@inject IDialogService DialogService
+@implements IDisposable
+
+<MudCard Elevation="2" Class="mb-3">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <MudIcon Icon="@Icons.Material.Filled.Album" Color="Color.Primary" Size="Size.Small" />
+                <MudText Typo="Typo.subtitle1"><b>Console Player &amp; Transport</b></MudText>
+            </MudStack>
+        </CardHeaderContent>
+        <CardHeaderActions>
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.LibraryMusic" OnClick="OpenLibraryModal">
+                Library (@LocalPlayer.Playlist.Count)
+            </MudButton>
+        </CardHeaderActions>
+    </MudCardHeader>
+    <MudCardContent>
+        @if (LocalPlayer.CurrentTrack != null) {
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                @if (!string.IsNullOrEmpty(LocalPlayer.CurrentTrack.CoverArtBase64)) {
+                    <MudAvatar Rounded="true" Size="Size.Large" Image="@LocalPlayer.CurrentTrack.CoverArtBase64" />
+                } else {
+                    <MudAvatar Rounded="true" Size="Size.Large" Color="Color.Dark">
+                        <MudIcon Icon="@Icons.Material.Filled.MusicNote" />
+                    </MudAvatar>
+                }
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.subtitle2"><b>@LocalPlayer.CurrentTrack.Title</b></MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">@LocalPlayer.CurrentTrack.Artist</MudText>
+                    <MudText Typo="Typo.caption">@LocalPlayer.Position.ToString(@"mm\:ss") / @LocalPlayer.Duration.ToString(@"mm\:ss")</MudText>
+                </MudStack>
+            </MudStack>
+        } else {
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">No track loaded. Open Library to add music.</MudText>
+        }
+
+        <MudStack Row="true" Justify="Justify.Center" Spacing="1" Class="mb-2">
+            <MudIconButton Icon="@Icons.Material.Filled.SkipPrevious" OnClick="@(() => LocalPlayer.Previous())" />
+            <MudIconButton Icon="@(LocalPlayer.IsPlaying ? Icons.Material.Filled.PauseCircle : Icons.Material.Filled.PlayCircle)"
+                           Color="Color.Primary" Size="Size.Large" OnClick="@(() => LocalPlayer.TogglePlayPause())" />
+            <MudIconButton Icon="@Icons.Material.Filled.Stop" OnClick="@(() => LocalPlayer.Stop())" />
+            <MudIconButton Icon="@Icons.Material.Filled.SkipNext" OnClick="@(() => LocalPlayer.Next())" />
+        </MudStack>
+
+        <MudSlider T="float" Value="@LocalPlayer.Volume" ValueChanged="@(v => LocalPlayer.Volume = v)" Min="0f" Max="1f" Step="0.02f" Color="Color.Primary">
+            Deck Volume: @((LocalPlayer.Volume * 100).ToString("F0"))%
+        </MudSlider>
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mt-1">
+            <MudSwitch T="bool" @bind-Value="LocalPlayer.EnableCrossfade" Label="X-Fade" Color="Color.Secondary" />
+            <MudSwitch T="bool" @bind-Value="LocalPlayer.EnableLocalMonitor" Label="Headphones" Color="Color.Info" />
+            <MudSwitch T="bool" @bind-Value="LocalPlayer.IsShuffle" Label="Shuffle" Color="Color.Primary" />
+        </MudStack>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    protected override void OnInitialized() {
+        LocalPlayer.TrackChanged += OnPlayerChanged;
+        LocalPlayer.PlaybackStateChanged += OnPlayerChanged;
+        LocalPlayer.PositionChanged += OnPlayerChanged;
+    }
+
+    private void OnPlayerChanged(object? sender, EventArgs e) => InvokeAsync(StateHasChanged);
+
+    private async Task OpenLibraryModal() {
+        var opts = new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true };
+        await DialogService.ShowAsync<StudioLibraryModal>("Studio Music Library", opts);
+    }
+
+    public void Dispose() {
+        LocalPlayer.TrackChanged -= OnPlayerChanged;
+        LocalPlayer.PlaybackStateChanged -= OnPlayerChanged;
+        LocalPlayer.PositionChanged -= OnPlayerChanged;
+    }
+}

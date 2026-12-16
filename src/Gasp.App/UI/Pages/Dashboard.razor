@@ -1,0 +1,234 @@
+@page "/"
+@implements IDisposable
+@inject IProfileManager ProfileManager
+@inject IMultiStationManager StationManager
+@inject BroadcastHub Hub
+@inject IDialogService DialogService
+@inject IFFmpegService FFmpegService
+@inject IJSRuntime JSRuntime
+@inject ISnackbar Snackbar
+
+<MudLayout>
+    <MudAppBar Elevation="1" Dense="true" Fixed="true">
+        <MudIcon Icon="@Icons.Material.Filled.Radio" Color="Color.Primary" Class="mr-2" />
+        <MudText Typo="Typo.h6"><b>gasp</b></MudText>
+
+        <MudChip T="string" Size="Size.Small" Color="@(Hub.IsBroadcasting ? Color.Error : Color.Default)"
+                 Variant="Variant.Filled" Class="ml-3">
+            @(Hub.IsBroadcasting ? "ON AIR" : "OFF AIR")
+        </MudChip>
+
+        <MudChip T="string" Size="Size.Small" Color="@(Hub.IsBroadcasting ? Color.Success : Color.Default)"
+                 Variant="Variant.Outlined" Class="ml-1">
+            TX @(Hub.ActiveClientCount)
+        </MudChip>
+
+        <MudSpacer />
+
+        <MudButton Variant="Variant.Outlined" Color="Color.Success" Size="Size.Small" Class="mr-2"
+                   StartIcon="@Icons.Material.Filled.OpenInBrowser" OnClick="OpenWebPlayer">
+            Web Player
+        </MudButton>
+
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Class="mr-2"
+                   StartIcon="@Icons.Material.Filled.DashboardCustomize" OnClick="OpenManageCards">
+            + Add / Manage Cards
+        </MudButton>
+
+        <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" Class="mr-1"
+                   StartIcon="@Icons.Material.Filled.ViewColumn" OnClick="ToggleLayoutMode">
+            @(_equalColumns ? "Equal Columns" : "Studio Layout")
+        </MudButton>
+
+        <MudIconButton Icon="@Icons.Material.Filled.LibraryMusic" Color="Color.Inherit" OnClick="OpenLibrary" title="Studio Library" />
+        <MudIconButton Icon="@Icons.Material.Filled.Settings" Color="Color.Inherit" OnClick="OpenSettings" title="Admin Settings" />
+    </MudAppBar>
+
+    <MudMainContent Class="pa-4" Style="margin-top: 48px;">
+        <MudPaper Elevation="1" Class="pa-2 mb-3 d-flex align-center flex-wrap gap-2">
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mr-1"><b>STATIONS:</b></MudText>
+            @foreach (var st in StationManager.GetAllStations()) {
+                bool isActive = st.Config.Id == StationManager.GetActiveStation().Config.Id;
+                <MudButton Size="Size.Small"
+                           Variant="@(isActive ? Variant.Filled : Variant.Outlined)"
+                           Color="@(st.IsLive ? Color.Success : (isActive ? Color.Primary : Color.Default))"
+                           OnClick="@(() => StationManager.SetActiveStation(st.Config.Id))">
+                    @(st.IsLive ? "● " : "")@st.Config.Name (/@st.Config.MountPoint)
+                </MudButton>
+            }
+            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Info" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="AddNewStation">
+                New Station
+            </MudButton>
+        </MudPaper>
+
+        <MudGrid Spacing="3">
+            @for (int colIdx = 0; colIdx < ConsoleColumns.Count; colIdx++) {
+                int cIdx = colIdx;
+                int mdSize = _equalColumns ? 4 : (cIdx == 1 ? 6 : 3);
+                <MudItem xs="12" md="@mdSize">
+                    <div id="@($"col-{cIdx}")" style="min-height: 140px;">
+                        @foreach (var cardId in ConsoleColumns[cIdx]) {
+                            <div class="gasp-draggable-item mb-3" @key="cardId">
+                                <div class="gasp-drag-handle d-flex align-center justify-space-between px-3 py-1"
+                                     style="cursor: grab; background: rgba(255,255,255,0.04); border-radius: 6px 6px 0 0; border-bottom: 1px solid rgba(255,255,255,0.06);">
+                                    <span style="font-size: 11px; color: #94a3b8; letter-spacing: 0.04em;">
+                                        ⋮⋮ @ManageCardsModal.CardCatalog.GetValueOrDefault(cardId, cardId)
+                                    </span>
+                                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                                                   OnClick="@(() => RemoveCard(cardId))" title="Remove card" />
+                                </div>
+                                @RenderCard(cardId)
+                            </div>
+                        }
+                    </div>
+                </MudItem>
+            }
+        </MudGrid>
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private bool _equalColumns;
+    private List<List<string>> ConsoleColumns { get; set; } = new();
+    private DotNetObjectReference<Dashboard>? _dotNetRef;
+
+    protected override void OnInitialized() {
+        Hub.BroadcastingStateChanged += OnHubChanged;
+        var p = ProfileManager.CurrentProfile;
+        _equalColumns = string.Equals(p.ColumnLayoutMode, "Equal", StringComparison.OrdinalIgnoreCase);
+        var c1 = p.LeftColumnCards?.Any() == true ? new List<string>(p.LeftColumnCards) : new List<string> { "card-audio-routing", "card-dj-eq", "card-network-access", "card-web-branding" };
+        var c2 = p.CenterColumnCards?.Any() == true ? new List<string>(p.CenterColumnCards) : new List<string> { "card-vu-talk", "card-console-player", "card-voice-fx", "card-queue", "card-chat" };
+        var c3 = p.RightColumnCards?.Any() == true ? new List<string>(p.RightColumnCards) : new List<string> { "card-encoding", "card-media-player", "card-soundboard", "card-station-manager" };
+        ConsoleColumns = new List<List<string>> { c1, c2, c3 };
+    }
+
+    private RenderFragment RenderCard(string cardId) => cardId switch {
+        "card-audio-routing" => @<AudioRoutingCard />,
+        "card-audio-processor" => @<BroadcastProcessorCard />,
+        "card-ai-dj" => @<AiDjCard />,
+        "card-dj-eq" => @<ProDjMixerCard />,
+        "card-network-access" => @<NetworkAccessCard />,
+        "card-station-manager" => @<MultiStationCard />,
+        "card-console-player" => @<LocalPlayerCard />,
+        "card-vu-talk" => @<MasterVuCard />,
+        "card-voice-fx" => @<MicControlCard />,
+        "card-queue" or "card-chat" => @<QueueAndChatCard />,
+        "card-encoding" => @<StreamControlCard />,
+        "card-media-player" => @<MediaPlayerCard />,
+        "card-soundboard" => @<SoundboardCard />,
+        "card-polls" => @<PollsCard />,
+        "card-web-branding" => @<WebBrandingCard />,
+        "card-plugins" => @<PluginsCard />,
+        _ => @<SamProRackCards CardId="@cardId" />
+    };
+
+    private void ToggleLayoutMode() {
+        _equalColumns = !_equalColumns;
+        ProfileManager.CurrentProfile.ColumnLayoutMode = _equalColumns ? "Equal" : "Studio";
+        ProfileManager.SaveProfile(ProfileManager.CurrentProfile);
+    }
+
+    private void OpenWebPlayer() {
+        string url = $"http://localhost:{ProfileManager.CurrentProfile.Port}/";
+        try {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                FileName = "xdg-open",
+                Arguments = url,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+        } catch {
+            Snackbar.Add($"Open in browser: {url}", Severity.Info);
+        }
+    }
+
+    private void AddNewStation() {
+        int n = StationManager.GetAllStations().Count + 1;
+        StationManager.AddStation(new StationConfig {
+            Name = $"Station {n}",
+            MountPoint = $"station{n}"
+        });
+        Snackbar.Add($"Added Station {n} (/station{n})", Severity.Success);
+    }
+
+    private async Task OpenManageCards() {
+        var parameters = new DialogParameters<ManageCardsModal> {
+            { x => x.Columns, ConsoleColumns },
+            { x => x.OnLayoutChanged, EventCallback.Factory.Create(this, PersistLayout) }
+        };
+        var opts = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+        await DialogService.ShowAsync<ManageCardsModal>("Add / Manage Studio Cards", parameters, opts);
+    }
+
+    private void PersistLayout() {
+        var p = ProfileManager.CurrentProfile;
+        if (ConsoleColumns.Count >= 3) {
+            p.LeftColumnCards = new List<string>(ConsoleColumns[0]);
+            p.CenterColumnCards = new List<string>(ConsoleColumns[1]);
+            p.RightColumnCards = new List<string>(ConsoleColumns[2]);
+            ProfileManager.SaveProfile(p);
+        }
+        StateHasChanged();
+    }
+
+    private async Task OpenLibrary() {
+        var opts = new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true };
+        await DialogService.ShowAsync<StudioLibraryModal>("Studio Music Library", opts);
+    }
+
+    private async Task OpenSettings() {
+        var opts = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+        await DialogService.ShowAsync<AdminSettingsModal>("Admin & Studio Settings", opts);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) {
+            _dotNetRef = DotNetObjectReference.Create(this);
+            try {
+                await JSRuntime.InvokeVoidAsync("gaspDragDrop.init", new[] { "col-0", "col-1", "col-2" }, _dotNetRef);
+            } catch { }
+        }
+    }
+
+    [JSInvokable]
+    public void OnCardDropped(int oldIndex, int newIndex, string fromColId, string toColId) {
+        if (!int.TryParse(fromColId.Replace("col-", ""), out int fromIdx) ||
+            !int.TryParse(toColId.Replace("col-", ""), out int toIdx)) {
+            return;
+        }
+        if (fromIdx < 0 || fromIdx >= ConsoleColumns.Count || toIdx < 0 || toIdx >= ConsoleColumns.Count) {
+            return;
+        }
+
+        var fromList = ConsoleColumns[fromIdx];
+        var toList = ConsoleColumns[toIdx];
+        if (oldIndex < 0 || oldIndex >= fromList.Count) {
+            return;
+        }
+
+        string cardId = fromList[oldIndex];
+        fromList.RemoveAt(oldIndex);
+        int insertAt = Math.Clamp(newIndex, 0, toList.Count);
+        toList.Insert(insertAt, cardId);
+
+        PersistLayout();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void RemoveCard(string cardId) {
+        foreach (var col in ConsoleColumns) {
+            col.RemoveAll(c => c == cardId);
+        }
+        PersistLayout();
+    }
+
+    private void OnHubChanged(object? sender, bool isBroadcasting) {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() {
+        Hub.BroadcastingStateChanged -= OnHubChanged;
+        _dotNetRef?.Dispose();
+    }
+}

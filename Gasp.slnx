@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Gasp.Core/Gasp.Core.csproj" />
+    <Project Path="src/Gasp.Daemon/Gasp.Daemon.csproj" />
+    <Project Path="src/Gasp.App/Gasp.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Gasp.Tests/Gasp.Tests.csproj" />
+  </Folder>
+</Solution>

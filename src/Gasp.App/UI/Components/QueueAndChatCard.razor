@@ -1,0 +1,71 @@
+@inject SongRequestController RequestController
+@inject ILiveChatService ChatService
+@implements IDisposable
+
+<MudCard Elevation="2" Class="mb-3">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <MudIcon Icon="@Icons.Material.Filled.Forum" Color="Color.Info" Size="Size.Small" />
+                <MudText Typo="Typo.subtitle1"><b>Queue &amp; Live Chat</b></MudText>
+            </MudStack>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-2">
+            <MudTabPanel Text="@($"Requests ({RequestController.GetLiveQueue().Count()})")">
+                @if (!RequestController.GetLiveQueue().Any()) {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">No listener song requests yet.</MudText>
+                } else {
+                    <MudList T="string" Dense="true">
+                        @foreach (var req in RequestController.GetLiveQueue().Take(8)) {
+                            <MudListItem>
+                                <MudText Typo="Typo.body2"><b>@req.Query</b> (@req.Status)</MudText>
+                                @if (!string.IsNullOrWhiteSpace(req.Dedication)) {
+                                    <MudText Typo="Typo.caption" Color="Color.Info">"@req.Dedication"</MudText>
+                                }
+                            </MudListItem>
+                        }
+                    </MudList>
+                }
+            </MudTabPanel>
+            <MudTabPanel Text="Live Chat">
+                <div style="max-height: 180px; overflow-y: auto;" class="mb-2">
+                    @foreach (var msg in ChatService.GetRecentMessages().TakeLast(20)) {
+                        <MudText Typo="Typo.caption" Class="d-block">
+                            <b>@(msg.IsHost ? "[HOST] " : "")@msg.Sender:</b> @msg.Text
+                        </MudText>
+                    }
+                </div>
+                <MudStack Row="true" Spacing="1">
+                    <MudTextField T="string" @bind-Value="_chatInput" Placeholder="Send host message..." Dense="true" Variant="Variant.Outlined" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="SendHostChat">Send</MudButton>
+                </MudStack>
+            </MudTabPanel>
+        </MudTabs>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private string _chatInput = string.Empty;
+
+    protected override void OnInitialized() {
+        ChatService.MessagePosted += OnChatUpdated;
+        RequestController.QueueChanged += OnRequestsUpdated;
+    }
+
+    private void OnChatUpdated(ChatMessage m) => InvokeAsync(StateHasChanged);
+    private void OnRequestsUpdated(object? s, EventArgs e) => InvokeAsync(StateHasChanged);
+
+    private void SendHostChat() {
+        if (!string.IsNullOrWhiteSpace(_chatInput)) {
+            ChatService.AddMessage("Host", _chatInput.Trim(), isHost: true);
+            _chatInput = string.Empty;
+        }
+    }
+
+    public void Dispose() {
+        ChatService.MessagePosted -= OnChatUpdated;
+        RequestController.QueueChanged -= OnRequestsUpdated;
+    }
+}

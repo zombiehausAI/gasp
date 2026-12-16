@@ -1,0 +1,105 @@
+@inject IProfileManager ProfileManager
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.subtitle2" Color="Color.Primary" Class="mb-2"><b>Core &amp; SAM Pro Studio Cards</b></MudText>
+        <MudGrid Spacing="1" Class="mb-4">
+            @foreach (var kvp in CardCatalog.Where(k => !k.Key.StartsWith("card-plugin-"))) {
+                bool active = IsCardActive(kvp.Key);
+                <MudItem xs="12" sm="6">
+                    <MudPaper Outlined="true" Class="pa-2 d-flex align-center justify-space-between">
+                        <MudText Typo="Typo.body2">@kvp.Value</MudText>
+                        <MudSwitch T="bool" Value="@active" ValueChanged="@(v => ToggleCard(kvp.Key, v))" Color="Color.Primary" />
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+
+        <MudText Typo="Typo.subtitle2" Color="Color.Secondary" Class="mb-2"><b>Plugin Cards</b></MudText>
+        <MudGrid Spacing="1">
+            @foreach (var kvp in CardCatalog.Where(k => k.Key.StartsWith("card-plugin-"))) {
+                bool active = IsCardActive(kvp.Key);
+                <MudItem xs="12" sm="6">
+                    <MudPaper Outlined="true" Class="pa-2 d-flex align-center justify-space-between">
+                        <MudText Typo="Typo.body2">@kvp.Value</MudText>
+                        <MudSwitch T="bool" Value="@active" ValueChanged="@(v => ToggleCard(kvp.Key, v))" Color="Color.Secondary" />
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Warning" Variant="Variant.Text" OnClick="ResetDefaults">Reset Default Layout</MudButton>
+        <MudSpacer />
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Close">Done</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public List<List<string>> Columns { get; set; } = new();
+    [Parameter] public EventCallback OnLayoutChanged { get; set; }
+
+    public static readonly Dictionary<string, string> CardCatalog = new() {
+        { "card-audio-routing", "Multi-Input Audio Mixer" },
+        { "card-audio-processor", "FM Broadcast Processor & Mastering" },
+        { "card-ai-dj", "AI Station Co-Host & Voice Tracker" },
+        { "card-dj-eq", "Pro DJ Mixer & 10-Band EQ" },
+        { "card-network-access", "Network & Internet Broadcasting" },
+        { "card-station-manager", "Multi-Station Network & Channels" },
+        { "card-station-settings", "Station Audio & Encoder Settings" },
+        { "card-console-player", "Console Player & Transport" },
+        { "card-playlist-manager", "Music Library & Playlist Manager" },
+        { "card-vu-talk", "Master VU & Microphone" },
+        { "card-voice-fx", "Phone-In Line & Voice FX" },
+        { "card-queue", "Song Requests Queue" },
+        { "card-chat", "Live Station Chat" },
+        { "card-encoding", "Encoding & Broadcast" },
+        { "card-media-player", "Media Player (MPRIS2)" },
+        { "card-soundboard", "Soundboard" },
+        { "card-polls", "DJ Live Polls & Battles" },
+        { "card-web-branding", "Website Branding & Links" },
+        { "card-plugins", "Plugins & Extensions" },
+        { "card-dual-deck", "Dual Decks & Crossfader" },
+        { "card-event-scheduler", "Automated Show Clock & Scheduler" },
+        { "card-voice-tracking", "Voice-Tracking Transition Recorder" },
+        { "card-multi-encoder", "Multi-Encoder & Relay Rack" },
+        { "card-listener-inspector", "Live Listener Connections & IP Inspector" },
+        { "card-silence-recovery", "Dead-Air Auto-Recovery & Alarm" },
+        { "card-rotation-rules", "Music Rotation Rules & Category Bins" },
+        { "card-stream-relay", "Stream Relaying & Multi-DJ Party Hub" },
+        { "card-plugin-lyrics", "Synchronized Lyrics Ticker" },
+        { "card-plugin-twitch", "Twitch Chat Bot" },
+        { "card-plugin-discord", "Discord Notifier" },
+        { "card-plugin-lastfm", "Last.fm Scrobbler" },
+        { "card-plugin-obs", "OBS Stream Overlay" },
+        { "card-plugin-jingle", "Jingles & Sweepers" },
+        { "card-plugin-midi", "MIDI Controller" },
+        { "card-plugin-archiver", "Stream Archiver" },
+        { "card-plugin-logger", "Broadcast Track Logger" },
+        { "card-plugin-streamdeck", "Stream Deck Companion" }
+    };
+
+    private bool IsCardActive(string id) => Columns.Any(col => col.Contains(id));
+
+    private async Task ToggleCard(string id, bool enable) {
+        foreach (var col in Columns) {
+            col.RemoveAll(c => c == id);
+        }
+        if (enable && Columns.Count > 0) {
+            Columns[0].Add(id);
+        }
+        await OnLayoutChanged.InvokeAsync();
+    }
+
+    private async Task ResetDefaults() {
+        if (Columns.Count >= 3) {
+            Columns[0] = new() { "card-audio-routing", "card-dj-eq", "card-network-access", "card-web-branding" };
+            Columns[1] = new() { "card-vu-talk", "card-console-player", "card-voice-fx", "card-queue", "card-chat" };
+            Columns[2] = new() { "card-encoding", "card-media-player", "card-soundboard", "card-station-manager" };
+        }
+        await OnLayoutChanged.InvokeAsync();
+    }
+
+    private void Close() => MudDialog.Close();
+}

@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Background Gradients -->
+    <radialGradient id="bgGlow" cx="50%" cy="40%" r="65%">
+      <stop offset="0%" stop-color="#152238"/>
+      <stop offset="45%" stop-color="#0b111e"/>
+      <stop offset="100%" stop-color="#04060a"/>
+    </radialGradient>
+    <linearGradient id="metalBevel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#64748b"/>
+      <stop offset="30%" stop-color="#334155"/>
+      <stop offset="70%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+
+    <!-- Neon Wave Gradients -->
+    <linearGradient id="cyanPurple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00f2fe"/>
+      <stop offset="40%" stop-color="#00c0ff"/>
+      <stop offset="70%" stop-color="#7000ff"/>
+      <stop offset="100%" stop-color="#ff00a0"/>
+    </linearGradient>
+
+    <linearGradient id="towerGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e0faff"/>
+      <stop offset="30%" stop-color="#00e5ff"/>
+      <stop offset="100%" stop-color="#0088ff"/>
+    </linearGradient>
+
+    <linearGradient id="cMonogramGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00d2ff"/>
+      <stop offset="50%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+
+    <!-- Neon Glow Filter -->
+    <filter id="neonGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Outer Squircle Bevel Frame -->
+  <rect x="8" y="8" width="496" height="496" rx="108" fill="url(#metalBevel)"/>
+  <rect x="14" y="14" width="484" height="484" rx="102" fill="none" stroke="#38bdf8" stroke-width="2" stroke-opacity="0.3"/>
+  <rect x="18" y="18" width="476" height="476" rx="98" fill="url(#bgGlow)"/>
+
+  <!-- Ambient Radio Ripple Waves (Concentric Arcs) -->
+  <g fill="none" stroke="url(#cyanPurple)" stroke-linecap="round" opacity="0.85" filter="url(#softGlow)">
+    <!-- Outermost wave ring -->
+    <path d="M 120 256 A 150 150 0 1 1 392 256" stroke-width="5" stroke-opacity="0.45" stroke-dasharray="8 6"/>
+    <!-- Middle wave ring -->
+    <path d="M 145 256 A 120 120 0 1 1 367 256" stroke-width="6" stroke-opacity="0.7"/>
+    <!-- Inner top wave arcs above tower -->
+    <path d="M 196 160 A 64 64 0 0 1 316 160" stroke-width="6"/>
+    <path d="M 216 142 A 42 42 0 0 1 296 142" stroke-width="6"/>
+  </g>
+
+  <!-- Stylized 'C' Monogram (Gasp) -->
+  <path d="M 330 200 A 96 96 0 1 0 330 312" fill="none" stroke="url(#cMonogramGrad)" stroke-width="16" stroke-linecap="round" filter="url(#neonGlow)"/>
+
+  <!-- Audio Equalizer Spectrum Bars (Flanking Tower) -->
+  <g fill="url(#cyanPurple)" opacity="0.9" filter="url(#softGlow)">
+    <!-- Left spectrum bars -->
+    <rect x="114" y="244" width="6" height="24" rx="3"/>
+    <rect x="130" y="232" width="6" height="48" rx="3"/>
+    <rect x="146" y="220" width="6" height="72" rx="3"/>
+    <rect x="162" y="236" width="6" height="40" rx="3"/>
+    <!-- Right spectrum bars -->
+    <rect x="344" y="236" width="6" height="40" rx="3"/>
+    <rect x="360" y="220" width="6" height="72" rx="3"/>
+    <rect x="376" y="232" width="6" height="48" rx="3"/>
+    <rect x="392" y="244" width="6" height="24" rx="3"/>
+  </g>
+
+  <!-- Broadcast Tower Structure -->
+  <g stroke="url(#towerGrad)" fill="none" stroke-linecap="round" stroke-linejoin="round" filter="url(#neonGlow)">
+    <!-- Tower Legs -->
+    <path d="M 256 162 L 202 388" stroke-width="9"/>
+    <path d="M 256 162 L 310 388" stroke-width="9"/>
+    <!-- Horizontal Cross Beams -->
+    <path d="M 235 248 L 277 248" stroke-width="5"/>
+    <path d="M 221 312 L 291 312" stroke-width="6"/>
+    <path d="M 207 372 L 305 372" stroke-width="7"/>
+    <!-- Diagonal Lattice Cross Braces -->
+    <path d="M 235 248 L 291 312" stroke-width="4.5"/>
+    <path d="M 277 248 L 221 312" stroke-width="4.5"/>
+    <path d="M 221 312 L 305 372" stroke-width="5"/>
+    <path d="M 291 312 L 207 372" stroke-width="5"/>
+  </g>
+
+  <!-- Tower Antenna Mast & Glowing Beacon -->
+  <line x1="256" y1="162" x2="256" y2="128" stroke="#ffffff" stroke-width="7" stroke-linecap="round" filter="url(#neonGlow)"/>
+  <circle cx="256" cy="122" r="10" fill="#ffffff" filter="url(#neonGlow)"/>
+  <circle cx="256" cy="122" r="5" fill="#00ffff"/>
+</svg>

@@ -1,0 +1,67 @@
+@inject IProfileManager ProfileManager
+@inject PluginLoader PluginLoader
+@inject IFFmpegService FFmpegService
+@inject IUpdateService UpdateService
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudTabs Elevation="0" Rounded="true">
+            <MudTabPanel Text="Station &amp; Branding">
+                <MudTextField T="string" Label="Station Name" @bind-Value="ProfileManager.CurrentProfile.ProfileName"
+                              Variant="Variant.Outlined" Dense="true" Class="mt-3 mb-2" />
+                <MudNumericField T="int" Label="HTTP Port" @bind-Value="ProfileManager.CurrentProfile.Port"
+                                 Variant="Variant.Outlined" Dense="true" Class="mb-2" />
+                <MudTextField T="string" Label="Custom Host / Public URL" @bind-Value="ProfileManager.CurrentProfile.CustomPublicUrl"
+                              Variant="Variant.Outlined" Dense="true" Class="mb-2" />
+                <MudTextField T="string" Label="Broadcaster Bio" @bind-Value="ProfileManager.CurrentProfile.BroadcasterBio"
+                              Lines="3" Variant="Variant.Outlined" Dense="true" />
+            </MudTabPanel>
+            <MudTabPanel Text="Plugins">
+                <MudText Typo="Typo.body2" Class="mt-3 mb-2">
+                    Loaded Plugins (@PluginLoader.LoadedPlugins.Count):
+                </MudText>
+                @foreach (var p in PluginLoader.LoadedPlugins) {
+                    <MudPaper Outlined="true" Class="pa-2 mb-1">
+                        <MudText Typo="Typo.body2"><b>@p.Name</b> v@(p.Version)</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@p.Author</MudText>
+                    </MudPaper>
+                }
+            </MudTabPanel>
+            <MudTabPanel Text="Diagnostics &amp; Updates">
+                <MudStack Spacing="2" Class="mt-3">
+                    <MudText Typo="Typo.body2"><b>Audio Server:</b> @LinuxAudioBackend.DetectAudioServer()</MudText>
+                    <MudText Typo="Typo.body2"><b>FFmpeg:</b> @(FFmpegService.IsInstalled ? FFmpegService.ExecutablePath : "Missing")</MudText>
+                    <MudText Typo="Typo.body2"><b>Version:</b> @UpdateService.CurrentVersion.ToString(3)</MudText>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="CheckUpdatesAsync">
+                        Check for Updates
+                    </MudButton>
+                </MudStack>
+            </MudTabPanel>
+        </MudTabs>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAndClose">Save &amp; Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private async Task CheckUpdatesAsync() {
+        var res = await UpdateService.CheckForUpdatesAsync();
+        if (res.Status == UpdateStatus.UpdateAvailable && res.UpdateInfo != null) {
+            Snackbar.Add($"Update available: v{res.UpdateInfo.LatestVersion}", Severity.Info);
+        } else if (res.Status == UpdateStatus.UpToDate) {
+            Snackbar.Add("gasp is up to date.", Severity.Success);
+        } else {
+            Snackbar.Add($"Update check error: {res.ErrorMessage}", Severity.Warning);
+        }
+    }
+
+    private void SaveAndClose() {
+        ProfileManager.SaveProfile(ProfileManager.CurrentProfile);
+        Snackbar.Add("Settings saved.", Severity.Success);
+        MudDialog.Close();
+    }
+}

@@ -1,0 +1,128 @@
+@inject HttpStreamServer StreamServer
+@inject IProfileManager ProfileManager
+@inject IMultiStationManager StationManager
+@inject MicrophoneCaptureService MicService
+@inject LocalMusicPlayerService LocalPlayer
+@inject MultiFormatTranscoder Transcoder
+@inject IFFmpegService FFmpegService
+@inject ISnackbar Snackbar
+
+<MudCard Elevation="2" Class="mb-3">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <MudIcon Icon="@Icons.Material.Filled.Sensors" Color="@(_isBroadcasting ? Color.Success : Color.Default)" Size="Size.Small" />
+                <MudText Typo="Typo.subtitle1"><b>Broadcast &amp; Encoding</b></MudText>
+            </MudStack>
+        </CardHeaderContent>
+        <CardHeaderActions>
+            <MudChip T="string" Size="Size.Small" Color="@(_isBroadcasting ? Color.Success : Color.Default)">
+                @(_isBroadcasting ? "LIVE" : "OFFLINE")
+            </MudChip>
+        </CardHeaderActions>
+    </MudCardHeader>
+    <MudCardContent>
+        @if (!FFmpegService.IsInstalled) {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+                FFmpeg not found. Install: <code>@FFmpegService.GetInstallCommand()</code>
+            </MudAlert>
+        }
+
+        <MudGrid Spacing="2" Class="mb-2">
+            <MudItem xs="6">
+                <MudSelect T="AudioFormat" Label="Codec" Value="_format" ValueChanged="OnFormatChanged" Dense="true" Variant="Variant.Outlined">
+                    <MudSelectItem Value="AudioFormat.Mp3">MP3</MudSelectItem>
+                    <MudSelectItem Value="AudioFormat.Aac">AAC</MudSelectItem>
+                    <MudSelectItem Value="AudioFormat.Opus">Opus</MudSelectItem>
+                    <MudSelectItem Value="AudioFormat.Flac">FLAC (Lossless)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6">
+                <MudSelect T="int" Label="Bitrate" Value="_bitrate" ValueChanged="OnBitrateChanged" Dense="true" Variant="Variant.Outlined"
+                           Disabled="@(_format == AudioFormat.Flac)">
+                    <MudSelectItem Value="64">64 kbps</MudSelectItem>
+                    <MudSelectItem Value="128">128 kbps</MudSelectItem>
+                    <MudSelectItem Value="192">192 kbps</MudSelectItem>
+                    <MudSelectItem Value="256">256 kbps</MudSelectItem>
+                    <MudSelectItem Value="320">320 kbps</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+
+        <MudTextField T="string" Label="Stream Mount Path" @bind-Value="ProfileManager.CurrentProfile.StreamMountPoint"
+                      Dense="true" Variant="Variant.Outlined" Class="mb-2" />
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+            <MudSwitch T="bool" @bind-Value="ProfileManager.CurrentProfile.RestrictToLocalNetwork" Label="LAN Only" Color="Color.Warning" />
+            <MudSwitch T="bool" @bind-Value="ProfileManager.CurrentProfile.UseHttps" Label="HTTPS" Color="Color.Info" />
+        </MudStack>
+
+        <MudButton Variant="Variant.Filled" Color="@(_isBroadcasting ? Color.Error : Color.Success)"
+                   FullWidth="true" StartIcon="@(_isBroadcasting ? Icons.Material.Filled.Stop : Icons.Material.Filled.PlayArrow)"
+                   OnClick="ToggleBroadcast">
+            @(_isBroadcasting ? "Stop Broadcast Server" : $"Start Broadcast (:{ProfileManager.CurrentProfile.Port})")
+        </MudButton>
+
+        @if (_isBroadcasting) {
+            <MudText Typo="Typo.caption" Color="Color.Info" Class="mt-2 d-block">
+                Local Player: http://localhost:@ProfileManager.CurrentProfile.Port/
+            </MudText>
+            @if (!string.IsNullOrWhiteSpace(ProfileManager.CurrentProfile.CustomPublicUrl)) {
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+                    Public URL: @GetWebPlayerUrl()
+                </MudText>
+            }
+        }
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private bool _isBroadcasting;
+    private AudioFormat _format = AudioFormat.Mp3;
+    private int _bitrate = 192;
+
+    protected override void OnInitialized() {
+        Enum.TryParse<AudioFormat>(ProfileManager.CurrentProfile.AudioFormat, true, out _format);
+        _bitrate = ProfileManager.CurrentProfile.Bitrate;
+    }
+
+    private void OnFormatChanged(AudioFormat fmt) {
+        _format = fmt;
+        ProfileManager.CurrentProfile.AudioFormat = fmt.ToString();
+        Transcoder.SetFormat(fmt, _bitrate);
+    }
+
+    private void OnBitrateChanged(int br) {
+        _bitrate = br;
+        ProfileManager.CurrentProfile.Bitrate = br;
+        Transcoder.SetFormat(_format, br);
+    }
+
+    private string GetWebPlayerUrl() {
+        var p = ProfileManager.CurrentProfile;
+        string scheme = p.UseHttps ? "https" : "http";
+        string host = string.IsNullOrWhiteSpace(p.CustomPublicUrl)
+            ? "localhost"
+            : p.CustomPublicUrl.Trim().Replace("https://", "").Replace("http://", "").TrimEnd('/');
+        string port = (p.UseReverseProxy || host.Contains(':')) ? "" : $":{p.Port}";
+        return $"{scheme}://{host}{port}/";
+    }
+
+    private void ToggleBroadcast() {
+        if (_isBroadcasting) {
+            StationManager.StopAllStations();
+            StreamServer.Stop();
+            _isBroadcasting = false;
+            Snackbar.Add("Broadcast server stopped.", Severity.Info);
+        } else {
+            try {
+                StationManager.StartAllStations(MicService, LocalPlayer);
+                StreamServer.Start(ProfileManager.CurrentProfile.Port);
+                _isBroadcasting = true;
+                Snackbar.Add($"Broadcasting on port {ProfileManager.CurrentProfile.Port}", Severity.Success);
+            } catch (Exception ex) {
+                Snackbar.Add($"Failed to start server: {ex.Message}", Severity.Error);
+            }
+        }
+    }
+}

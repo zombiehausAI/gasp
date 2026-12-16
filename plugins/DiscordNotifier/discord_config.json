@@ -1,0 +1,7 @@
+{
+  "webhookUrl": "",
+  "announceTracks": true,
+  "announceBroadcastStatus": true,
+  "botUsername": "Gasp Studio",
+  "avatarUrl": "https://raw.githubusercontent.com/dworden42/Gasp/main/src/Web/Assets/app-icon.png"
+}
