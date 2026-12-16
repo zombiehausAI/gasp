@@ -19,6 +19,16 @@ namespace Gasp.App {
                 return;
             }
 
+            // KDE/SNI hosts resolve tray icons by theme name, not file path: stage the icon as
+            // <dir>/gasp.png and give the indicator that theme path.
+            string themeDir = Path.Combine(Path.GetDirectoryName(iconPath)!, "tray-icons");
+            try {
+                Directory.CreateDirectory(themeDir);
+                File.Copy(iconPath, Path.Combine(themeDir, "gasp.png"), true);
+            } catch {
+                themeDir = Path.GetDirectoryName(iconPath)!;
+            }
+
             string script = $@"
 import sys, os, signal
 signal.signal(signal.SIGINT, signal.SIG_DFL)
@@ -33,13 +43,13 @@ indicator = None
 try:
     gi.require_version('AyatanaAppIndicator3', '0.1')
     from gi.repository import AyatanaAppIndicator3 as AppInd
-    indicator = AppInd.Indicator.new('gasp', '{iconPath.Replace("'", "\\'")}', AppInd.IndicatorCategory.APPLICATION_STATUS)
+    indicator = AppInd.Indicator.new_with_path('gasp', 'gasp', AppInd.IndicatorCategory.APPLICATION_STATUS, '{themeDir.Replace("'", "\\'")}')
     indicator.set_status(AppInd.IndicatorStatus.ACTIVE)
 except Exception:
     try:
         gi.require_version('AppIndicator3', '0.1')
         from gi.repository import AppIndicator3 as AppInd
-        indicator = AppInd.Indicator.new('gasp', '{iconPath.Replace("'", "\\'")}', AppInd.IndicatorCategory.APPLICATION_STATUS)
+        indicator = AppInd.Indicator.new_with_path('gasp', 'gasp', AppInd.IndicatorCategory.APPLICATION_STATUS, '{themeDir.Replace("'", "\\'")}')
         indicator.set_status(AppInd.IndicatorStatus.ACTIVE)
     except Exception:
         pass

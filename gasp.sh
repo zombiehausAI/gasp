@@ -112,9 +112,14 @@ cmd_install() {
     ln -sf "${opt_dir}/gasp" "${bin_dir}/gasp"
     ln -sf "${opt_dir}/gaspd" "${bin_dir}/gaspd"
 
+    local icon_svg="${prefix}/share/icons/hicolor/scalable/apps" icon_png="${prefix}/share/icons/hicolor/512x512/apps"
+    mkdir -p "${icon_svg}" "${icon_png}"
+    cp "${ROOT_DIR}/packaging/gasp.svg" "${icon_svg}/gasp.svg"
+    cp "${ROOT_DIR}/packaging/gasp.png" "${icon_png}/gasp.png"
     sed "s|__EXEC_PATH__|${bin_dir}/gasp|g" "${ROOT_DIR}/packaging/gasp.desktop" > "${app_dir}/gasp.desktop"
     sed "s|__EXEC_PATH__|${bin_dir}/gaspd|g" "${ROOT_DIR}/packaging/gaspd.service" > "${systemd_dir}/gaspd.service"
 
+    command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
     echo "Installed gasp and gaspd to ${bin_dir}"
     echo "Run 'gasp' to launch the studio console, or 'systemctl --user enable --now gaspd' for the background daemon."
 }
