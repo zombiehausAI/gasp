@@ -18,6 +18,11 @@ namespace Gasp.Daemon {
     public static class Program {
         public static async Task<int> Main(string[] args) {
             string gaspDir = GaspServiceRegistration.EnsureUserDataDirectories();
+            using var instanceLock = SingleInstanceLock.TryAcquire(gaspDir);
+            if (instanceLock == null) {
+                Console.Error.WriteLine("[gaspd] gasp or gaspd is already running; only one instance is allowed.");
+                return 1;
+            }
             Console.WriteLine($"[gaspd] Starting gasp daemon (data dir: {gaspDir})");
             Console.WriteLine($"[gaspd] Audio server: {LinuxAudioBackend.DetectAudioServer()}");
 

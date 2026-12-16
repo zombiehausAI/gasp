@@ -20,12 +20,12 @@ namespace Gasp.App {
             }
 
             string script = $@"
-import sys, signal
+import sys, os, signal
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 try:
     import gi
     gi.require_version('Gtk', '3.0')
-    from gi.repository import Gtk
+    from gi.repository import Gtk, GLib
 except Exception:
     sys.exit(0)
 
@@ -62,6 +62,14 @@ else:
     status_icon.set_tooltip_text('{tooltip.Replace("'", "\\'")}')
     status_icon.connect('activate', lambda _: print('SHOW', flush=True))
     status_icon.connect('popup-menu', lambda icon, btn, time: menu.popup(None, None, None, None, btn, time))
+
+_parent = os.getppid()
+def _watch_parent():
+    if os.getppid() != _parent:
+        Gtk.main_quit()
+        return False
+    return True
+GLib.timeout_add_seconds(2, _watch_parent)
 
 Gtk.main()
 ";

@@ -4,22 +4,21 @@ using Microsoft.Extensions.DependencyInjection;
 using Photino.Blazor;
 using Gasp;
 using Gasp.Configuration;
+using Gasp.Linux;
 using Gasp.App.UI;
 
 namespace Gasp.App {
     public static class Program {
-        private static FileStream? _instanceLock;
+        private static SingleInstanceLock? _instanceLock;
 
         [STAThread]
         public static void Main(string[] args) {
             string gaspDir = GaspServiceRegistration.EnsureUserDataDirectories();
 
-            // Single-instance lock in ~/.gasp/gasp.lock
-            try {
-                string lockPath = Path.Combine(gaspDir, "gasp.lock");
-                _instanceLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            } catch {
-                Console.Error.WriteLine("[gasp] Another instance of gasp is already running.");
+            // One gasp/gaspd per user (multiple stations live inside one instance).
+            _instanceLock = SingleInstanceLock.TryAcquire(gaspDir);
+            if (_instanceLock == null) {
+                Console.Error.WriteLine("[gasp] gasp or gaspd is already running; only one instance is allowed.");
                 return;
             }
 

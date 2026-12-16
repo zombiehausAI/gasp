@@ -4,6 +4,10 @@
 
 ### Linux Broadcast Console & Streaming Station
 
+**gasp** — *Generic Audio Streaming Platform*. **gaspd** is its headless daemon (the binary and systemd service: `systemctl --user enable gaspd`).
+
+> gaspd is unrelated to GASPD, the stochastic process discovery algorithm.
+
 Capture your desktop audio, add an on-air DJ mic with automatic ducking, run a full auto-DJ library, and broadcast live to the world — from a single studio console or a headless 24/7 daemon.
 
 [![Main Build](https://img.shields.io/github/actions/workflow/status/zombiehausAI/gasp/main-release.yml?branch=main&label=main%20build&logo=github)](https://github.com/zombiehausAI/gasp/actions/workflows/main-release.yml?query=branch%3Amain)
