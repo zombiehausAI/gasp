@@ -1,8 +1,3 @@
-<MudThemeProvider IsDarkMode="true" Theme="_gaspTheme" />
-<MudPopoverProvider />
-<MudDialogProvider />
-<MudSnackbarProvider />
-
 <Router AppAssembly="@typeof(App).Assembly">
     <Found Context="routeData">
         <RouteView RouteData="@routeData" />
@@ -10,26 +5,7 @@
     <NotFound>
         <PageTitle>Not found</PageTitle>
         <LayoutView>
-            <MudText Color="Color.Error">Sorry, there's nothing at this address.</MudText>
+            <p role="alert">Sorry, there's nothing at this address.</p>
         </LayoutView>
     </NotFound>
 </Router>
-
-@code {
-    private readonly MudTheme _gaspTheme = new() {
-        PaletteDark = new PaletteDark() {
-            Primary = "#3b82f6",
-            Secondary = "#8b5cf6",
-            Success = "#10b981",
-            Warning = "#f59e0b",
-            Error = "#ef4444",
-            Info = "#06b6d4",
-            Background = "#0f1115",
-            Surface = "#181b22",
-            AppbarBackground = "#13161c",
-            DrawerBackground = "#13161c",
-            TextPrimary = "#f1f5f9",
-            TextSecondary = "#94a3b8"
-        }
-    };
-}

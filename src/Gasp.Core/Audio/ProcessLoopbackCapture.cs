@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Channels;
@@ -30,6 +31,14 @@ namespace Gasp.Audio {
         public uint TargetProcessId { get; private set; }
         public bool IsCapturing { get; private set; }
         public string? LastError { get; private set; }
+
+        /// <summary>Playback sinks whose monitor can be captured. Id is the sink name.</summary>
+        public static IEnumerable<(string Id, string Name)> GetRenderDevices() {
+            return LinuxAudioBackend.ListSinks()
+                .OrderByDescending(s => s.Name == VirtualAudioDeviceService.VirtualSinkName)
+                .Select(s => (s.Name, string.IsNullOrWhiteSpace(s.Description) ? s.Name : s.Description))
+                .ToList();
+        }
 
         public void StartCapture(uint processId) {
             StartCapture(AudioCaptureMode.ProcessSpecific, processId, null);
@@ -77,8 +86,12 @@ namespace Gasp.Audio {
             }
 
             if (mode == AudioCaptureMode.ProcessSpecific && processId > 0) {
-                // Route the target process to gasp_sink so its audio is isolated for capture
-                LinuxAudioBackend.RunPactl($"load-module module-null-sink sink_name={VirtualAudioDeviceService.VirtualSinkName}");
+                // Route the target process to gasp_sink so its audio is isolated for capture.
+                // Only create the sink when it does not exist yet: PipeWire happily creates several sinks with
+                // the same name, which leaks devices and makes "gasp_sink" ambiguous between capture and routing.
+                if (!LinuxAudioBackend.ListSinks().Any(s => s.Name == VirtualAudioDeviceService.VirtualSinkName)) {
+                    LinuxAudioBackend.RunPactl($"load-module module-null-sink sink_name={VirtualAudioDeviceService.VirtualSinkName} sink_properties=device.description=\"Gasp_Broadcast_Sink\"");
+                }
                 var routing = new LocalAudioRoutingService();
                 if (routing.RouteProcessToSink(processId, VirtualAudioDeviceService.VirtualSinkName)) {
                     return $"{VirtualAudioDeviceService.VirtualSinkName}.monitor";
@@ -91,16 +104,25 @@ namespace Gasp.Audio {
 
         private async Task ReadLoopAsync(Process proc, CancellationToken ct) {
             byte[] buffer = new byte[1764 * 2]; // ~20ms at 44.1kHz stereo 16-bit
+            int carry = 0; // bytes of an incomplete 4-byte stereo frame kept for the next read
             try {
                 var stream = proc.StandardOutput.BaseStream;
                 while (!ct.IsCancellationRequested && !proc.HasExited) {
-                    int read = await stream.ReadAsync(buffer, 0, buffer.Length, ct);
+                    int read = await stream.ReadAsync(buffer, carry, buffer.Length - carry, ct);
                     if (read <= 0) {
                         break;
                     }
-                    byte[] chunk = new byte[read];
-                    Buffer.BlockCopy(buffer, 0, chunk, 0, read);
-                    _audioChannel.Writer.TryWrite(chunk);
+                    int total = carry + read;
+                    int usable = total - (total % 4); // never split a stereo sample frame across chunks
+                    if (usable > 0) {
+                        byte[] chunk = new byte[usable];
+                        Buffer.BlockCopy(buffer, 0, chunk, 0, usable);
+                        _audioChannel.Writer.TryWrite(chunk);
+                    }
+                    carry = total - usable;
+                    if (carry > 0) {
+                        Buffer.BlockCopy(buffer, usable, buffer, 0, carry);
+                    }
                 }
             } catch (OperationCanceledException) {
             } catch (Exception ex) {

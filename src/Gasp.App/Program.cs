@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using Microsoft.Extensions.DependencyInjection;
-using MudBlazor.Services;
 using Photino.Blazor;
 using Gasp;
 using Gasp.Configuration;
@@ -26,7 +25,6 @@ namespace Gasp.App {
 
             var builder = PhotinoBlazorAppBuilder.CreateDefault(args);
             builder.Services.AddGaspCoreServices();
-            builder.Services.AddMudServices();
             builder.RootComponents.Add<UI.App>("#app");
 
             var app = builder.Build();
@@ -46,6 +44,7 @@ namespace Gasp.App {
                 .SetTitle($"gasp Console - {profile.ProfileName} (:{profile.Port})")
                 .SetSize(width, height)
                 .SetMinSize(900, 600)
+                .SetLogVerbosity(0)
                 .SetUseOsDefaultLocation(true);
 
             using var tray = new LinuxTrayService();

@@ -39,5 +39,36 @@ namespace Gasp.Audio {
             }
             return allOk;
         }
+
+        private readonly HashSet<uint> _mutedByGasp = new();
+
+        public bool SetProcessMute(uint processId, bool mute) {
+            bool ok = false;
+            foreach (var input in LinuxAudioBackend.ListSinkInputs().Where(i => i.ProcessId == processId)) {
+                var (exit, _) = LinuxAudioBackend.RunPactl($"set-sink-input-mute {input.Index} {(mute ? 1 : 0)}");
+                ok |= exit == 0;
+            }
+            if (ok) {
+                if (mute) _mutedByGasp.Add(processId); else _mutedByGasp.Remove(processId);
+            }
+            return ok;
+        }
+
+        public void UnmuteProcess(uint processId) => SetProcessMute(processId, false);
+
+        public bool IsProcessMuted(uint processId) => _mutedByGasp.Contains(processId);
+
+        /// <summary>Unmutes every app gasp muted locally (called on startup/shutdown so nothing stays silent).</summary>
+        public void RestoreAllMuted() {
+            foreach (var pid in _mutedByGasp.ToList()) UnmuteProcess(pid);
+            _mutedByGasp.Clear();
+        }
+
+        public void UnmuteAllSessions() {
+            foreach (var input in LinuxAudioBackend.ListSinkInputs()) {
+                LinuxAudioBackend.RunPactl($"set-sink-input-mute {input.Index} 0");
+            }
+            _mutedByGasp.Clear();
+        }
     }
 }

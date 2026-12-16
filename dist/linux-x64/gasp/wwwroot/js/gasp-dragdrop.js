@@ -26,29 +26,21 @@ window.gaspDragDrop = {
 
             self.sortables[elementId] = new Sortable(el, {
                 group: 'gasp-dashboard-grid',
-                animation: 150,
-                easing: 'cubic-bezier(0.2, 0, 0, 1)',
+                animation: 250, // Fluid react animation when dragging over other cards
+                easing: 'cubic-bezier(0.2, 1, 0.3, 1)',
                 draggable: '.gasp-draggable-item',
-                handle: '.gasp-drag-handle',
+                handle: '.gasp-drag-handle', // Dedicated drag handle or card header
                 ghostClass: 'gasp-sortable-ghost',
                 chosenClass: 'gasp-sortable-chosen',
                 dragClass: 'gasp-sortable-drag',
-                forceFallback: false,
-                swapThreshold: 0.5,
-                invertSwap: true,
+                forceFallback: true, // Crucial for WebView2 / embedded browsers to bypass HTML5 drag blocks
+                fallbackClass: 'gasp-sortable-drag',
+                fallbackOnBody: true,
+                fallbackTolerance: 3, // Distinguishes clicks from drags
                 filter: 'button, select, input, textarea, a, .gasp-no-drag, .gasp-dots-btn, .pill-option',
                 preventOnFilter: false,
-                onStart: function () {
-                    document.body.classList.add('gasp-is-dragging');
-                    if (window.getSelection) {
-                        window.getSelection().removeAllRanges();
-                    }
-                },
+                swapThreshold: 0.65,
                 onEnd: function (evt) {
-                    document.body.classList.remove('gasp-is-dragging');
-                    if (window.getSelection) {
-                        window.getSelection().removeAllRanges();
-                    }
                     var from = evt.from;
                     var to = evt.to;
                     var item = evt.item;

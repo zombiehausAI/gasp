@@ -1,67 +1,596 @@
+@using Gasp.Configuration
+@using Gasp.Updates
+@using Gasp.Audio
+@using System.IO
 @inject IProfileManager ProfileManager
-@inject PluginLoader PluginLoader
-@inject IFFmpegService FFmpegService
 @inject IUpdateService UpdateService
-@inject ISnackbar Snackbar
+@inject VirtualAudioDeviceService VirtualDeviceService
+@inject AiDjBrainService BrainService
+@inject PiperVoiceService PiperService
+@inject KokoroVoiceService KokoroService
+@inject IJSRuntime JSRuntime
+@implements IDisposable
 
-<MudDialog>
-    <DialogContent>
-        <MudTabs Elevation="0" Rounded="true">
-            <MudTabPanel Text="Station &amp; Branding">
-                <MudTextField T="string" Label="Station Name" @bind-Value="ProfileManager.CurrentProfile.ProfileName"
-                              Variant="Variant.Outlined" Dense="true" Class="mt-3 mb-2" />
-                <MudNumericField T="int" Label="HTTP Port" @bind-Value="ProfileManager.CurrentProfile.Port"
-                                 Variant="Variant.Outlined" Dense="true" Class="mb-2" />
-                <MudTextField T="string" Label="Custom Host / Public URL" @bind-Value="ProfileManager.CurrentProfile.CustomPublicUrl"
-                              Variant="Variant.Outlined" Dense="true" Class="mb-2" />
-                <MudTextField T="string" Label="Broadcaster Bio" @bind-Value="ProfileManager.CurrentProfile.BroadcasterBio"
-                              Lines="3" Variant="Variant.Outlined" Dense="true" />
-            </MudTabPanel>
-            <MudTabPanel Text="Plugins">
-                <MudText Typo="Typo.body2" Class="mt-3 mb-2">
-                    Loaded Plugins (@PluginLoader.LoadedPlugins.Count):
-                </MudText>
-                @foreach (var p in PluginLoader.LoadedPlugins) {
-                    <MudPaper Outlined="true" Class="pa-2 mb-1">
-                        <MudText Typo="Typo.body2"><b>@p.Name</b> v@(p.Version)</MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">@p.Author</MudText>
-                    </MudPaper>
-                }
-            </MudTabPanel>
-            <MudTabPanel Text="Diagnostics &amp; Updates">
-                <MudStack Spacing="2" Class="mt-3">
-                    <MudText Typo="Typo.body2"><b>Audio Server:</b> @LinuxAudioBackend.DetectAudioServer()</MudText>
-                    <MudText Typo="Typo.body2"><b>FFmpeg:</b> @(FFmpegService.IsInstalled ? FFmpegService.ExecutablePath : "Missing")</MudText>
-                    <MudText Typo="Typo.body2"><b>Version:</b> @UpdateService.CurrentVersion.ToString(3)</MudText>
-                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="CheckUpdatesAsync">
-                        Check for Updates
-                    </MudButton>
-                </MudStack>
-            </MudTabPanel>
-        </MudTabs>
-    </DialogContent>
-    <DialogActions>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAndClose">Save &amp; Close</MudButton>
-    </DialogActions>
-</MudDialog>
+@if (IsOpen) {
+    <div class="gasp-modal-backdrop" @onclick="Close">
+        <div class="gasp-modal" style="max-width: 680px; width: 95%; max-height: 85vh; overflow-y: auto;" @onclick:stopPropagation="true">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #232731; padding-bottom: 12px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 20px;">⚙️</span>
+                    <div>
+                        <h3 style="margin: 0; font-size: 18px; font-weight: 700; color: #fff;">Application Settings</h3>
+                        <p style="margin: 0; font-size: 12px; color: #727988;">Configure system behavior, UI scaling, and check for software updates</p>
+                    </div>
+                </div>
+                <button class="gasp-dots-btn" style="font-size: 20px;" @onclick="Close">✕</button>
+            </div>
+
+            <!-- Tab Navigation -->
+            <div style="display: flex; gap: 8px; margin-bottom: 18px; border-bottom: 1px solid #232731; padding-bottom: 8px;">
+                <button class="gasp-btn-secondary @(ActiveTab == "general" ? "active" : "")" style="@(ActiveTab == "general" ? "background: #272b34; color: #00d2ff; border-color: #00d2ff;" : "")" @onclick="@(() => ActiveTab = "general")">
+                    General &amp; Scaling
+                </button>
+                <button class="gasp-btn-secondary @(ActiveTab == "ai" ? "active" : "")" style="@(ActiveTab == "ai" ? "background: #272b34; color: #c084fc; border-color: #c084fc;" : "")" @onclick="@(() => ActiveTab = "ai")">
+                    🧠 AI &amp; LLM
+                </button>
+                <button class="gasp-btn-secondary @(ActiveTab == "updates" ? "active" : "")" style="@(ActiveTab == "updates" ? "background: #272b34; color: #00d2ff; border-color: #00d2ff;" : "")" @onclick="@(() => ActiveTab = "updates")">
+                    Updates
+                </button>
+                <button class="gasp-btn-secondary @(ActiveTab == "audio" ? "active" : "")" style="@(ActiveTab == "audio" ? "background: #272b34; color: #00d2ff; border-color: #00d2ff;" : "")" @onclick="@(() => ActiveTab = "audio")">
+                    Audio Driver
+                </button>
+                <button class="gasp-btn-secondary @(ActiveTab == "logs" ? "active" : "")" style="@(ActiveTab == "logs" ? "background: #272b34; color: #00d2ff; border-color: #00d2ff;" : "")" @onclick="@(() => ActiveTab = "logs")">
+                    Logs &amp; Diagnostics
+                </button>
+            </div>
+
+            @if (ActiveTab == "general") {
+                <!-- UI Scaling Section -->
+                <div style="background: #161922; border: 1px solid #282f3e; border-radius: 10px; padding: 16px; margin-bottom: 16px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                        <div>
+                            <label class="gasp-label" style="font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 2px;">UI Display Scaling</label>
+                            <p style="margin: 0; font-size: 11px; color: #727988;">Scale console fonts, cards, and meters for high-resolution (2K / 4K) displays</p>
+                        </div>
+                        <span style="font-size: 13px; font-weight: 800; color: #00d2ff;">@(ProfileManager.CurrentProfile.UiScalePercentage)%</span>
+                    </div>
+
+                    <div style="display: flex; align-items: center; gap: 12px; margin-top: 10px;">
+                        <input type="range" class="form-range" min="80" max="200" step="5"
+                               value="@ProfileManager.CurrentProfile.UiScalePercentage"
+                               @oninput="OnUiScaleInput"
+                               style="flex: 1; accent-color: #00d2ff; cursor: pointer;" />
+                        <button class="gasp-btn-secondary" style="padding: 4px 10px; font-size: 11px;" @onclick="@(() => SetUiScale(100))">Reset (100%)</button>
+                    </div>
+
+                    <div style="display: flex; gap: 6px; margin-top: 10px;">
+                        @foreach (var scale in new[] { 80, 100, 110, 125, 150, 175, 200 }) {
+                            <button class="gasp-btn-secondary" style="flex: 1; padding: 4px 0; font-size: 11px; @(ProfileManager.CurrentProfile.UiScalePercentage == scale ? "background: #272b34; color: #00d2ff; border-color: #00d2ff;" : "")" @onclick="@(() => SetUiScale(scale))">
+                                @(scale)%
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <!-- System Behavior -->
+                <div style="background: #161922; border: 1px solid #282f3e; border-radius: 10px; padding: 16px;">
+                    <h4 style="margin: 0 0 12px 0; font-size: 13px; font-weight: 700; color: #fff;">System &amp; Window Behavior</h4>
+                    
+                    <div style="margin-bottom: 12px;">
+                        <label class="gasp-label">System Tray Behavior on Close</label>
+                        <select class="gasp-select" @bind="ProfileManager.CurrentProfile.CloseMode" @bind:after="SaveSettings">
+                            <option value="@CloseToTrayMode.MinimizeToTray">Minimize to Notification Area (Tray)</option>
+                            <option value="@CloseToTrayMode.Ask">Prompt Every Time</option>
+                            <option value="@CloseToTrayMode.Close">Exit Application Immediately</option>
+                        </select>
+                    </div>
+
+                    <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px dashed #232731;">
+                        <div>
+                            <label class="gasp-label" style="margin: 0; color: #fff; cursor: pointer;" for="adminBroadcastOpen">Broadcast on Launch</label>
+                            <p style="margin: 0; font-size: 11px; color: #727988;">Automatically go live whenever Gasp starts up</p>
+                        </div>
+                        <input type="checkbox" id="adminBroadcastOpen"
+                               checked="@ProfileManager.CurrentProfile.BroadcastOnOpen"
+                               @onchange="ToggleBroadcastOnOpen"
+                               style="width: 16px; height: 16px; accent-color: #00d2ff; cursor: pointer;" />
+                    </div>
+                </div>
+            } else if (ActiveTab == "ai") {
+                <!-- Central AI & Machine Learning Configuration -->
+                <div style="background: #161922; border: 1px solid #282f3e; border-radius: 10px; padding: 16px; margin-bottom: 16px;">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px;">
+                        <div>
+                            <h4 style="margin: 0 0 4px 0; font-size: 14px; font-weight: 700; color: #fff;">🧠 Central AI &amp; Machine Learning Engines</h4>
+                            <p style="margin: 0; font-size: 11px; color: #727988;">Configure system-wide AI endpoints and API keys for DJ co-hosting, request moderation, and future station intelligence.</p>
+                        </div>
+                        <span style="font-size: 10px; padding: 2px 8px; border-radius: 6px; background: rgba(168, 85, 247, 0.15); color: #c084fc; font-weight: 700;">
+                            GLOBAL ENGINE
+                        </span>
+                    </div>
+
+                    <div style="margin-bottom: 14px;">
+                        <label class="gasp-label" style="font-size: 12px; margin-bottom: 4px;">Default Intelligence Provider</label>
+                        <select class="gasp-select" style="font-size: 12px; padding: 5px 10px;" 
+                                @bind="BrainService.Config.Provider"
+                                @bind:after="BrainService.SaveConfig">
+                            <option value="@DjBrainProvider.SmartTemplates">Smart Presets (Offline / Zero Setup)</option>
+                            <option value="@DjBrainProvider.OllamaLocal">Ollama (Local LLM)</option>
+                            <option value="@DjBrainProvider.CloudApi">Cloud API (OpenAI / Groq / OpenRouter / Gemini)</option>
+                        </select>
+                    </div>
+
+                    <!-- Ollama Configuration Section -->
+                    <div style="background: #0f121a; border: 1px solid @(BrainService.Config.Provider == DjBrainProvider.OllamaLocal ? "#7e22ce" : "#1e2433"); border-radius: 8px; padding: 12px; margin-bottom: 12px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                            <div style="display: flex; align-items: center; gap: 6px;">
+                                <span style="font-size: 14px;">🦙</span>
+                                <span style="font-size: 12px; font-weight: 700; color: #fff;">Ollama (Local Offline LLM)</span>
+                            </div>
+                            <button class="gasp-dots-btn" style="font-size: 10px; padding: 2px 8px; color: #a855f7;"
+                                    @onclick="@(async () => { await BrainService.RefreshOllamaModelsAsync(); StateHasChanged(); })">
+                                🔄 Detect Local Models
+                            </button>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-bottom: 8px;">
+                            <div>
+                                <label class="gasp-label" style="font-size: 10px; margin-bottom: 2px;">Ollama API Base URL</label>
+                                <input class="gasp-input" style="font-size: 11px; padding: 4px 8px;"
+                                       @bind="BrainService.Config.OllamaEndpoint"
+                                       @bind:after="BrainService.SaveConfig"
+                                       placeholder="http://localhost:11434" />
+                            </div>
+                            <div>
+                                <label class="gasp-label" style="font-size: 10px; margin-bottom: 2px;">Selected Model</label>
+                                @if (BrainService.DetectedOllamaModels.Any()) {
+                                    <select class="gasp-select" style="font-size: 11px; padding: 4px 8px;"
+                                            @bind="BrainService.Config.OllamaModel"
+                                            @bind:after="BrainService.SaveConfig">
+                                        @foreach (var m in BrainService.DetectedOllamaModels) {
+                                            <option value="@m">@m</option>
+                                        }
+                                    </select>
+                                } else {
+                                    <input class="gasp-input" style="font-size: 11px; padding: 4px 8px;"
+                                           @bind="BrainService.Config.OllamaModel"
+                                           @bind:after="BrainService.SaveConfig"
+                                           placeholder="llama3:latest" />
+                                }
+                            </div>
+                        </div>
+
+                        @if (BrainService.DetectedOllamaModels.Any()) {
+                            <div style="font-size: 10px; color: #10b981; font-weight: 600;">
+                                ✓ Found @BrainService.DetectedOllamaModels.Count local models: @(string.Join(", ", BrainService.DetectedOllamaModels))
+                            </div>
+                        } else {
+                            <div style="font-size: 10px; color: #64748b;">
+                                Click 'Detect Local Models' to scan your running Ollama instance at @BrainService.Config.OllamaEndpoint.
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Cloud API Configuration Section -->
+                    <div style="background: #0f121a; border: 1px solid @(BrainService.Config.Provider == DjBrainProvider.CloudApi ? "#7e22ce" : "#1e2433"); border-radius: 8px; padding: 12px; margin-bottom: 12px;">
+                        <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 8px;">
+                            <span style="font-size: 14px;">☁️</span>
+                            <span style="font-size: 12px; font-weight: 700; color: #fff;">Cloud LLM Provider (OpenAI / Groq / OpenRouter)</span>
+                        </div>
+
+                        <div style="margin-bottom: 8px;">
+                            <label class="gasp-label" style="font-size: 10px; margin-bottom: 2px;">API Key</label>
+                            <input type="password" class="gasp-input" style="font-size: 11px; padding: 4px 8px; width: 100%;"
+                                   @bind="BrainService.Config.CloudApiKey"
+                                   @bind:after="BrainService.SaveConfig"
+                                   placeholder="sk-..." />
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-bottom: 8px;">
+                            <div>
+                                <label class="gasp-label" style="font-size: 10px; margin-bottom: 2px;">Endpoint URL</label>
+                                <input class="gasp-input" style="font-size: 11px; padding: 4px 8px;"
+                                       @bind="BrainService.Config.CloudApiEndpoint"
+                                       @bind:after="BrainService.SaveConfig"
+                                       placeholder="https://api.openai.com/v1" />
+                            </div>
+                            <div>
+                                <label class="gasp-label" style="font-size: 10px; margin-bottom: 2px;">Model ID</label>
+                                <input class="gasp-input" style="font-size: 11px; padding: 4px 8px;"
+                                       @bind="BrainService.Config.CloudModel"
+                                       @bind:after="BrainService.SaveConfig"
+                                       placeholder="gpt-4o-mini" />
+                            </div>
+                        </div>
+
+                        <!-- Quick Presets -->
+                        <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                            <span style="font-size: 10px; color: #64748b;">Quick Presets:</span>
+                            <button class="gasp-dots-btn" style="font-size: 9px; padding: 1px 6px;"
+                                    @onclick="@(() => { BrainService.Config.CloudApiEndpoint = "https://api.groq.com/openai/v1"; BrainService.Config.CloudModel = "llama-3.1-8b-instant"; BrainService.SaveConfig(); })">
+                                Groq (Llama 3.1 8B - Ultra Fast)
+                            </button>
+                            <button class="gasp-dots-btn" style="font-size: 9px; padding: 1px 6px;"
+                                    @onclick="@(() => { BrainService.Config.CloudApiEndpoint = "https://api.openai.com/v1"; BrainService.Config.CloudModel = "gpt-4o-mini"; BrainService.SaveConfig(); })">
+                                OpenAI (GPT-4o-mini)
+                            </button>
+                            <button class="gasp-dots-btn" style="font-size: 9px; padding: 1px 6px;"
+                                    @onclick="@(() => { BrainService.Config.CloudApiEndpoint = "https://openrouter.ai/api/v1"; BrainService.Config.CloudModel = "meta-llama/llama-3.1-8b-instruct"; BrainService.SaveConfig(); })">
+                                OpenRouter
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Free Offline Local Neural Voices (Piper TTS) -->
+                    <div style="background: #0f121a; border: 1px solid #1e2433; border-radius: 8px; padding: 12px; margin-bottom: 12px;">
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
+                            <div>
+                                <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 2px;">
+                                    <span style="font-size: 14px;">🎙️</span>
+                                    <span style="font-size: 12px; font-weight: 700; color: #fff;">Free Offline Neural Voices (Piper TTS)</span>
+                                    <span style="font-size: 9px; padding: 1px 6px; border-radius: 4px; background: rgba(16, 185, 129, 0.15); color: #10b981; font-weight: 700;">
+                                        100% LOCAL &amp; FREE
+                                    </span>
+                                </div>
+                                <div style="font-size: 10px; color: #727988;">
+                                    Runs completely offline on your CPU via fast ONNX runtime ($0.00 / no cloud). Downloaded voices automatically appear as selectable options in the AI DJ.
+                                </div>
+                            </div>
+                            <label style="display: flex; align-items: center; gap: 6px; font-size: 10px; color: #94a3b8; cursor: pointer;">
+                                <input type="checkbox" checked="@PiperService.Config.AutoDownload"
+                                       @onchange="@(e => { bool val = (bool)(e.Value ?? false); PiperService.SetAutoDownload(val); })" />
+                                Auto-download in background
+                            </label>
+                        </div>
+
+                        <div style="display: flex; flex-direction: column; gap: 8px;">
+                            @foreach (var model in PiperService.Models) {
+                                <div style="background: #141822; border: 1px solid @(model.IsDownloaded ? "#059669" : "#212836"); border-radius: 6px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center;">
+                                    <div style="max-width: 70%;">
+                                        <div style="display: flex; align-items: center; gap: 6px;">
+                                            <span style="font-size: 12px; font-weight: 700; color: #f1f5f9;">@model.Name</span>
+                                            <span style="font-size: 9px; padding: 1px 5px; border-radius: 4px; background: #1e293b; color: #94a3b8;">@model.Gender</span>
+                                            @if (model.IsDownloaded) {
+                                                <span style="font-size: 9px; padding: 1px 5px; border-radius: 4px; background: rgba(16, 185, 129, 0.2); color: #34d399; font-weight: 700;">
+                                                    ✓ Ready for On-Air
+                                                </span>
+                                            }
+                                        </div>
+                                        <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
+                                            @model.Description &bull; <span style="color: #818cf8;">~35 MB</span>
+                                        </div>
+                                        @if (model.IsDownloading) {
+                                            <div style="margin-top: 6px;">
+                                                <div style="display: flex; justify-content: space-between; font-size: 9px; color: #38bdf8; margin-bottom: 2px;">
+                                                    <span>@model.StatusMessage</span>
+                                                    <span>@model.DownloadProgressPct%</span>
+                                                </div>
+                                                <div style="width: 100%; height: 4px; background: #1e293b; border-radius: 2px; overflow: hidden;">
+                                                    <div style="width: @(model.DownloadProgressPct)%; height: 100%; background: #38bdf8; transition: width 0.2s ease;"></div>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                    <div style="display: flex; gap: 6px; align-items: center;">
+                                        @if (model.IsDownloaded) {
+                                            <button class="gasp-dots-btn" style="font-size: 9px; padding: 3px 8px; color: #ef4444;"
+                                                    @onclick="@(() => PiperService.DeleteModel(model.Id))">
+                                                🗑️ Delete
+                                            </button>
+                                        } else if (model.IsDownloading) {
+                                            <span style="font-size: 10px; color: #38bdf8;">Downloading...</span>
+                                        } else {
+                                            <button class="gasp-btn-primary" style="font-size: 10px; padding: 4px 10px; background: #2563eb; border-color: #2563eb;"
+                                                    @onclick="@(async () => { await PiperService.DownloadModelAsync(model.Id); })">
+                                                ⬇️ Download (~35 MB)
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Ultra-Human Local Neural Engine (Kokoro-82M) -->
+                    <div style="background: #0f121a; border: 1px solid #1e2433; border-radius: 8px; padding: 12px; margin-bottom: 12px;">
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+                            <div>
+                                <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 2px;">
+                                    <span style="font-size: 14px;">✨</span>
+                                    <span style="font-size: 12px; font-weight: 700; color: #fff;">Ultra-Human Neural Engine (Kokoro-82M)</span>
+                                    <span style="font-size: 9px; padding: 1px 6px; border-radius: 4px; background: rgba(245, 158, 11, 0.15); color: #fbbf24; font-weight: 700;">
+                                        82M OPEN WEIGHTS • CPU REAL-TIME
+                                    </span>
+                                </div>
+                                <div style="font-size: 10px; color: #727988;">
+                                    State-of-the-art open-source text-to-speech with natural vocal inflection and human warmth. Runs locally on standard Intel/AMD CPUs.
+                                </div>
+                            </div>
+                            <span style="font-size: 10px; color: @(KokoroService.IsPythonAvailable() ? "#10b981" : "#f59e0b"); font-weight: 600;">
+                                @(KokoroService.IsPythonAvailable() ? "✓ Python Ready" : "ℹ️ Python Optional")
+                            </span>
+                        </div>
+
+                        <div style="background: #141822; border: 1px solid @(KokoroService.IsEngineInstalled ? "#059669" : "#212836"); border-radius: 6px; padding: 10px; display: flex; justify-content: space-between; align-items: center;">
+                            <div>
+                                <div style="display: flex; align-items: center; gap: 6px;">
+                                    <span style="font-size: 12px; font-weight: 700; color: #f1f5f9;">Kokoro-82M Voice Bank (7 Studio Personas)</span>
+                                    @if (KokoroService.IsEngineInstalled) {
+                                        <span style="font-size: 9px; padding: 1px 5px; border-radius: 4px; background: rgba(16, 185, 129, 0.2); color: #34d399; font-weight: 700;">
+                                            ✓ Ready for On-Air
+                                        </span>
+                                    }
+                                </div>
+                                <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
+                                    Includes Heart, Bella, Nicole, Adam, Michael, Emma &amp; George &bull; <span style="color: #fbbf24;">~115 MB Total</span>
+                                </div>
+                                @if (KokoroService.IsDownloading) {
+                                    <div style="margin-top: 6px;">
+                                        <div style="display: flex; justify-content: space-between; font-size: 9px; color: #fbbf24; margin-bottom: 2px;">
+                                            <span>@KokoroService.StatusMessage</span>
+                                            <span>@KokoroService.DownloadProgressPct%</span>
+                                        </div>
+                                        <div style="width: 280px; height: 4px; background: #1e293b; border-radius: 2px; overflow: hidden;">
+                                            <div style="width: @(KokoroService.DownloadProgressPct)%; height: 100%; background: #fbbf24; transition: width 0.2s ease;"></div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                            <div style="display: flex; gap: 6px; align-items: center;">
+                                @if (KokoroService.IsEngineInstalled) {
+                                    <button class="gasp-dots-btn" style="font-size: 9px; padding: 4px 10px; color: #ef4444;"
+                                            @onclick="@(() => KokoroService.DeleteEngine())">
+                                        🗑️ Remove
+                                    </button>
+                                } else if (KokoroService.IsDownloading) {
+                                    <span style="font-size: 10px; color: #fbbf24;">Downloading...</span>
+                                } else {
+                                    <button class="gasp-btn-primary" style="font-size: 10px; padding: 5px 12px; background: #d97706; border-color: #d97706;"
+                                            @onclick="@(async () => { await KokoroService.DownloadEngineAsync(); })">
+                                        ⚡ 1-Click Setup &amp; Download (~115 MB)
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Storage Location & Save Action -->
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 10px; border-top: 1px dashed #232731;">
+                        <span style="font-size: 10px; color: #64748b;">Stored securely in user directory: <code style="color: #c084fc;">~/.gasp/ai_dj/brain_config.json</code></span>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            @if (!string.IsNullOrEmpty(_aiSaveStatus)) {
+                                <span style="font-size: 11px; color: #10b981; font-weight: 600;">@_aiSaveStatus</span>
+                            }
+                            <button class="gasp-btn-primary" style="padding: 6px 16px; font-size: 11px; background: #7e22ce; border-color: #7e22ce;" @onclick="SaveAiSettings">
+                                💾 Save AI Settings
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            } else if (ActiveTab == "updates") {
+                <!-- Application Updates Section -->
+                <div style="background: #161922; border: 1px solid #282f3e; border-radius: 10px; padding: 16px;">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px;">
+                        <div>
+                            <span style="font-size: 11px; font-weight: 800; color: #8b92a2; letter-spacing: 0.5px;">INSTALLED VERSION</span>
+                            <h3 style="margin: 4px 0 0 0; font-size: 22px; font-weight: 800; color: #fff;">v@(CurrentVersion)</h3>
+                        </div>
+                        <button class="gasp-btn-primary" style="display: flex; align-items: center; gap: 8px; padding: 8px 16px;" @onclick="CheckForUpdates" disabled="@IsCheckingUpdates">
+                            @if (IsCheckingUpdates) {
+                                <span class="spinner-border spinner-border-sm" role="status"></span>
+                                <span>Checking...</span>
+                            } else {
+                                <span>⚡ Check for Updates</span>
+                            }
+                        </button>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(UpdateCheckMessage)) {
+                        <div style="background: @(UpdateHasAvailable ? "rgba(0, 210, 255, 0.1)" : "rgba(34, 197, 94, 0.1)"); border: 1px solid @(UpdateHasAvailable ? "rgba(0, 210, 255, 0.3)" : "rgba(34, 197, 94, 0.3)"); border-radius: 8px; padding: 12px; margin-bottom: 14px;">
+                            <div style="font-size: 13px; font-weight: 600; color: @(UpdateHasAvailable ? "#00d2ff" : "#44ff44");">
+                                @UpdateCheckMessage
+                            </div>
+                            @if (UpdateHasAvailable && AvailableUpdateInfo != null) {
+                                <div style="margin-top: 8px; font-size: 12px; color: #ccc;">
+                                    Version <strong>v@(AvailableUpdateInfo.LatestVersion)</strong> is available!
+                                    <div style="margin-top: 6px;">
+                                        <a href="@(string.IsNullOrEmpty(AvailableUpdateInfo.DownloadUrl) ? "https://gasp.net/downloads" : AvailableUpdateInfo.DownloadUrl)" target="_blank" style="color: #00d2ff; text-decoration: underline;">View Release & Download</a>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <div style="font-size: 12px; color: #727988; line-height: 1.5;">
+                        Gasp automatically checks for updates on startup. You can also run a check at any time by clicking above.
+                    </div>
+                </div>
+            } else if (ActiveTab == "audio") {
+                <!-- Audio Driver Diagnostics -->
+                <div style="background: #161922; border: 1px solid #282f3e; border-radius: 10px; padding: 16px;">
+                    <h4 style="margin: 0 0 12px 0; font-size: 13px; font-weight: 700; color: #fff;">VB-Audio Virtual Cable Setup</h4>
+                    <p style="margin: 0 0 14px 0; font-size: 12px; color: #727988;">
+                        The virtual cable driver allows background PC audio and desktop apps to stream directly into Gasp without manual mixer routing.
+                    </p>
+
+                    <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+                        <button class="gasp-btn-primary" style="flex: 1;" @onclick="OneClickSetupAudio">1-Click Virtual Audio Setup</button>
+                        <button class="gasp-btn-secondary" @onclick="RestoreSpeakerOutput">Restore Physical Speakers</button>
+                        <button class="gasp-btn-secondary" @onclick="OpenWindowsSoundMixer">Open Audio Mixer</button>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(AudioStatusMessage)) {
+                        <div style="font-size: 12px; color: #00d2ff; background: rgba(0, 210, 255, 0.08); padding: 8px 12px; border-radius: 6px; border: 1px solid rgba(0, 210, 255, 0.2);">
+                            @AudioStatusMessage
+                        </div>
+                    }
+                </div>
+            } else if (ActiveTab == "logs") {
+                <!-- Crash Logs & Diagnostics -->
+                <div style="background: #161922; border: 1px solid #282f3e; border-radius: 10px; padding: 16px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                        <h4 style="margin: 0; font-size: 13px; font-weight: 700; color: #fff;">Application Logs</h4>
+                        <button class="gasp-btn-secondary" style="font-size: 11px; padding: 4px 8px;" @onclick="RefreshLogs">Refresh</button>
+                    </div>
+
+                    <div style="font-family: monospace; font-size: 11px; color: #94a3b8; background: #0c0e14; border: 1px solid #1a1e28; border-radius: 6px; padding: 10px; max-height: 250px; overflow-y: auto; white-space: pre-wrap;">
+                        @LogContent
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
+                        <span style="font-size: 11px; color: #727988;">Location: ~/.gasp/crash.log</span>
+                        <button class="gasp-btn-secondary" style="font-size: 11px; padding: 4px 8px; color: #ef4444;" @onclick="ClearLogs">Clear Logs</button>
+                    </div>
+                </div>
+            }
+
+            <div style="display: flex; justify-content: flex-end; margin-top: 20px; border-top: 1px solid #232731; padding-top: 12px;">
+                <button class="gasp-btn-primary" style="padding: 8px 24px;" @onclick="Close">Done</button>
+            </div>
+        </div>
+    </div>
+}
 
 @code {
-    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+    [Parameter] public EventCallback<int> OnScaleChanged { get; set; }
 
-    private async Task CheckUpdatesAsync() {
-        var res = await UpdateService.CheckForUpdatesAsync();
-        if (res.Status == UpdateStatus.UpdateAvailable && res.UpdateInfo != null) {
-            Snackbar.Add($"Update available: v{res.UpdateInfo.LatestVersion}", Severity.Info);
-        } else if (res.Status == UpdateStatus.UpToDate) {
-            Snackbar.Add("gasp is up to date.", Severity.Success);
-        } else {
-            Snackbar.Add($"Update check error: {res.ErrorMessage}", Severity.Warning);
+    [Parameter] public string InitialTab { get; set; } = "general";
+    private string ActiveTab = "general";
+    private string CurrentVersion => UpdateService.CurrentVersion.ToString(3);
+
+    private bool IsCheckingUpdates = false;
+    private string UpdateCheckMessage = "";
+    private bool UpdateHasAvailable = false;
+    private Gasp.Updates.UpdateResponse? AvailableUpdateInfo;
+    private string AudioStatusMessage = "";
+    private string LogContent = "No crashes logged. System healthy.";
+    private string _aiSaveStatus = "";
+
+    protected override void OnInitialized() {
+        if (!string.IsNullOrEmpty(InitialTab)) {
+            ActiveTab = InitialTab;
+        }
+        PiperService.OnStatusChanged += HandlePiperStatusChanged;
+        KokoroService.OnStatusChanged += HandlePiperStatusChanged;
+        RefreshLogs();
+    }
+
+    private void HandlePiperStatusChanged() {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() {
+        PiperService.OnStatusChanged -= HandlePiperStatusChanged;
+        KokoroService.OnStatusChanged -= HandlePiperStatusChanged;
+    }
+
+    private void SaveAiSettings() {
+        BrainService.SaveConfig();
+        _aiSaveStatus = "✓ AI and LLM settings saved to user profile.";
+        StateHasChanged();
+    }
+
+    private async Task Close() {
+        BrainService.SaveConfig();
+        IsOpen = false;
+        await IsOpenChanged.InvokeAsync(false);
+    }
+
+    private async Task OnUiScaleInput(ChangeEventArgs e) {
+        if (int.TryParse(e.Value?.ToString(), out int val)) {
+            await SetUiScale(val);
         }
     }
 
-    private void SaveAndClose() {
+    private async Task SetUiScale(int scale) {
+        scale = Math.Clamp(scale, 80, 200);
+        ProfileManager.CurrentProfile.UiScalePercentage = scale;
         ProfileManager.SaveProfile(ProfileManager.CurrentProfile);
-        Snackbar.Add("Settings saved.", Severity.Success);
-        MudDialog.Close();
+        await OnScaleChanged.InvokeAsync(scale);
+    }
+
+    private void ToggleBroadcastOnOpen(ChangeEventArgs e) {
+        if (bool.TryParse(e.Value?.ToString(), out bool val)) {
+            ProfileManager.CurrentProfile.BroadcastOnOpen = val;
+            ProfileManager.SaveProfile(ProfileManager.CurrentProfile);
+        }
+    }
+
+    private void SaveSettings() {
+        ProfileManager.SaveProfile(ProfileManager.CurrentProfile);
+    }
+
+    private async Task CheckForUpdates() {
+        IsCheckingUpdates = true;
+        UpdateCheckMessage = "Checking for releases on GitHub...";
+        UpdateHasAvailable = false;
+        AvailableUpdateInfo = null;
+        StateHasChanged();
+
+        try {
+            var result = await UpdateService.CheckForUpdatesAsync();
+            if (result.Status == UpdateStatus.UpdateAvailable && result.UpdateInfo != null) {
+                UpdateHasAvailable = true;
+                AvailableUpdateInfo = result.UpdateInfo;
+                UpdateCheckMessage = $"Update available: v{result.UpdateInfo.LatestVersion}";
+            } else if (result.Status == UpdateStatus.UpToDate) {
+                UpdateCheckMessage = $"Gasp is up to date (v{CurrentVersion}).";
+            } else {
+                UpdateCheckMessage = $"Update check status: {result.ErrorMessage ?? "Up to date"}";
+            }
+        } catch (Exception ex) {
+            UpdateCheckMessage = $"Error checking updates: {ex.Message}";
+        } finally {
+            IsCheckingUpdates = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task OneClickSetupAudio() {
+        AudioStatusMessage = "Creating virtual audio sinks...";
+        StateHasChanged();
+        var result = await VirtualDeviceService.InstallVirtualCableAsync();
+        AudioStatusMessage = result.Message;
+        StateHasChanged();
+    }
+
+    private async Task RestoreSpeakerOutput() {
+        var result = await VirtualDeviceService.RestorePhysicalSpeakersAsync();
+        AudioStatusMessage = result.Message;
+        StateHasChanged();
+    }
+
+    private void OpenWindowsSoundMixer() {
+        VirtualDeviceService.OpenAppVolumeSettings();
+    }
+
+    private void RefreshLogs() {
+        try {
+            var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var logFile = Path.Combine(userProfile, ".gasp", "crash.log");
+            if (File.Exists(logFile)) {
+                var text = File.ReadAllText(logFile);
+                LogContent = string.IsNullOrWhiteSpace(text) ? "No crash events logged." : text;
+            } else {
+                LogContent = "No crash log file found. System healthy.";
+            }
+        } catch (Exception ex) {
+            LogContent = $"Error reading log: {ex.Message}";
+        }
+    }
+
+    private void ClearLogs() {
+        try {
+            var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var logFile = Path.Combine(userProfile, ".gasp", "crash.log");
+            if (File.Exists(logFile)) {
+                File.Delete(logFile);
+            }
+            LogContent = "Logs cleared.";
+        } catch (Exception ex) {
+            LogContent = $"Error clearing log: {ex.Message}";
+        }
     }
 }

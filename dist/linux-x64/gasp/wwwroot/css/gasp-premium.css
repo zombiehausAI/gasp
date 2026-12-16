@@ -1,4 +1,4 @@
-/* Castium Studio Console - Premium Theme Matching Hardware Broadcast Console Mockup */
+/* Gasp Studio Console - Premium Theme Matching Hardware Broadcast Console Mockup */
 
 :root {
     --bg-main: #121316;
@@ -53,7 +53,7 @@ body {
 }
 
 /* Console Top Navigation Bar */
-.castium-topbar {
+.gasp-topbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -68,7 +68,7 @@ body {
     transition: background-color 0.25s ease, border-color 0.25s ease, padding 0.2s ease;
 }
 
-.castium-menu-btn {
+.gasp-menu-btn {
     background: transparent;
     border: none;
     color: #a0a6b5;
@@ -83,7 +83,7 @@ body {
     transition: all 0.15s ease;
 }
 
-.castium-menu-btn:hover {
+.gasp-menu-btn:hover {
     background: #20232b;
     color: #fff;
 }
@@ -152,7 +152,7 @@ body {
 }
 
 /* Studio Grid Layout & Responsiveness */
-.castium-console-grid {
+.gasp-console-grid {
     display: grid;
     grid-template-columns: 310px 1fr 340px;
     gap: 18px;
@@ -164,7 +164,7 @@ body {
 
 /* Large / Ultra-Wide Displays (1800px+) */
 @media (min-width: 1800px) {
-    .castium-console-grid {
+    .gasp-console-grid {
         max-width: 1920px;
         gap: 22px;
         padding: 22px 32px 40px 32px;
@@ -173,11 +173,11 @@ body {
 
 /* Desktop to Medium Breakpoint (1201px - 1440px) */
 @media (max-width: 1440px) {
-    .castium-topbar {
+    .gasp-topbar {
         padding: 10px 18px;
         gap: 10px;
     }
-    .castium-topbar > div {
+    .gasp-topbar > div {
         gap: 8px !important;
     }
     .on-air-badge {
@@ -190,8 +190,8 @@ body {
         font-size: 12px;
         gap: 6px;
     }
-    .castium-topbar .castium-btn-primary,
-    .castium-topbar .castium-btn-secondary {
+    .gasp-topbar .gasp-btn-primary,
+    .gasp-topbar .gasp-btn-secondary {
         padding: 4px 10px !important;
         font-size: 11px !important;
     }
@@ -199,15 +199,15 @@ body {
 
 /* Medium / Tablet Breakpoint (801px - 1200px) */
 @media (max-width: 1200px) {
-    .castium-topbar {
+    .gasp-topbar {
         padding: 8px 14px;
         gap: 8px;
     }
-    .castium-topbar > div {
+    .gasp-topbar > div {
         flex-wrap: wrap;
         gap: 6px !important;
     }
-    .castium-console-grid {
+    .gasp-console-grid {
         grid-template-columns: 1fr 1fr !important;
         gap: 14px;
         padding: 14px 16px 28px 16px;
@@ -221,17 +221,17 @@ body {
 
 /* Small Screens & Mobile (max-width: 800px) */
 @media (max-width: 800px) {
-    .castium-topbar {
+    .gasp-topbar {
         padding: 8px 10px;
         gap: 8px;
         justify-content: center;
     }
-    .castium-topbar > div {
+    .gasp-topbar > div {
         flex-wrap: wrap;
         justify-content: center;
         gap: 6px !important;
     }
-    .castium-topbar > div:first-child > div > span {
+    .gasp-topbar > div:first-child > div > span {
         display: none;
     }
     .on-air-badge {
@@ -251,27 +251,27 @@ body {
         font-size: 11px;
         gap: 5px;
     }
-    .castium-topbar .castium-btn-primary,
-    .castium-topbar .castium-btn-secondary {
+    .gasp-topbar .gasp-btn-primary,
+    .gasp-topbar .gasp-btn-secondary {
         padding: 4px 8px !important;
         font-size: 11px !important;
     }
-    .castium-console-grid {
+    .gasp-console-grid {
         grid-template-columns: 1fr !important;
         gap: 12px;
         padding: 10px 8px 24px 8px;
     }
-    .castium-card {
+    .gasp-card {
         padding: 14px;
         border-radius: 12px;
     }
-    .castium-card-header {
+    .gasp-card-header {
         margin-bottom: 12px;
     }
-    .castium-card-title {
+    .gasp-card-title {
         font-size: 13px;
     }
-    .castium-column {
+    .gasp-column {
         gap: 12px;
         min-height: auto;
     }
@@ -279,19 +279,19 @@ body {
 
 /* Extra Small Screens (max-width: 520px) */
 @media (max-width: 520px) {
-    .castium-topbar {
+    .gasp-topbar {
         padding: 6px 8px;
     }
-    .castium-topbar > div:first-child > span {
+    .gasp-topbar > div:first-child > span {
         font-size: 12px;
     }
-    .castium-menu-btn {
+    .gasp-menu-btn {
         width: 32px;
         height: 32px;
         font-size: 16px;
     }
-    .castium-topbar .castium-btn-primary,
-    .castium-topbar .castium-btn-secondary {
+    .gasp-topbar .gasp-btn-primary,
+    .gasp-topbar .gasp-btn-secondary {
         padding: 3px 6px !important;
         font-size: 10px !important;
     }
@@ -301,12 +301,12 @@ body {
         text-overflow: ellipsis;
         white-space: nowrap;
     }
-    .castium-card {
+    .gasp-card {
         padding: 12px 10px;
     }
 }
 
-.castium-column {
+.gasp-column {
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -314,7 +314,7 @@ body {
 }
 
 /* Modular Draggable Cards */
-.castium-card {
+.gasp-card {
     background: var(--card-bg);
     background: var(--card-bg-gradient);
     border: 1px solid var(--card-border);
@@ -325,11 +325,11 @@ body {
     transition: transform 0.2s cubic-bezier(0.2, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
-.castium-card:hover {
+.gasp-card:hover {
     border-color: var(--card-border-hover);
 }
 
-.castium-card-header {
+.gasp-card-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -337,11 +337,11 @@ body {
     cursor: grab;
 }
 
-.castium-card-header:active {
+.gasp-card-header:active {
     cursor: grabbing;
 }
 
-.castium-card-title {
+.gasp-card-title {
     font-size: 15px;
     font-weight: 600;
     color: var(--text-main, #ffffff);
@@ -352,7 +352,7 @@ body {
     letter-spacing: -0.2px;
 }
 
-.castium-dots-btn {
+.gasp-dots-btn {
     background: transparent;
     border: none;
     color: #6c7384;
@@ -363,12 +363,12 @@ body {
     transition: color 0.15s ease, background 0.15s ease;
 }
 
-.castium-dots-btn:hover {
+.gasp-dots-btn:hover {
     color: var(--text-main, #ffffff);
     background: var(--pill-bg, #272b34);
 }
 
-.castium-collapse-btn {
+.gasp-collapse-btn {
     background: transparent;
     border: none;
     color: #8b92a2;
@@ -386,46 +386,46 @@ body {
     transition: color 0.15s ease, background 0.15s ease;
 }
 
-.castium-collapse-btn:hover {
+.gasp-collapse-btn:hover {
     color: #ffffff;
     background: #272b34;
 }
 
-.castium-card.is-collapsed,
-.castium-draggable-item.is-collapsed .castium-card {
+.gasp-card.is-collapsed,
+.gasp-draggable-item.is-collapsed .gasp-card {
     padding: 10px 18px;
 }
 
-.castium-card.is-collapsed .castium-card-header,
-.castium-draggable-item.is-collapsed .castium-card .castium-card-header {
+.gasp-card.is-collapsed .gasp-card-header,
+.gasp-draggable-item.is-collapsed .gasp-card .gasp-card-header {
     margin-bottom: 0 !important;
 }
 
-.castium-card.is-collapsed .castium-card-body,
-.castium-draggable-item.is-collapsed .castium-card > *:not(.castium-card-header) {
+.gasp-card.is-collapsed .gasp-card-body,
+.gasp-draggable-item.is-collapsed .gasp-card > *:not(.gasp-card-header) {
     display: none !important;
 }
 
 /* SortableJS Ghost & Chosen States */
-.castium-sortable-ghost {
+.gasp-sortable-ghost {
     opacity: 0.35 !important;
     background: rgba(255, 51, 68, 0.06) !important;
     border: 2px dashed rgba(255, 51, 68, 0.5) !important;
     border-radius: 16px !important;
 }
 
-.castium-sortable-chosen {
+.gasp-sortable-chosen {
     transform: scale(1.02);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7), 0 0 20px rgba(255, 51, 68, 0.25);
     cursor: grabbing !important;
 }
 
-.castium-sortable-drag {
+.gasp-sortable-drag {
     opacity: 0.95;
 }
 
 /* Form Controls & Dropdowns */
-.castium-label {
+.gasp-label {
     display: block;
     font-size: 12px;
     font-weight: 500;
@@ -433,7 +433,7 @@ body {
     margin-bottom: 6px;
 }
 
-.castium-select, .castium-input {
+.gasp-select, .gasp-input {
     width: 100%;
     background-color: var(--pill-bg, #14151a);
     border: 1px solid var(--pill-border, #2a2d36);
@@ -450,7 +450,7 @@ body {
     background-size: 14px;
 }
 
-.castium-select:focus, .castium-input:focus {
+.gasp-select:focus, .gasp-input:focus {
     border-color: var(--accent-blue, #434958);
     box-shadow: 0 0 0 2px rgba(0, 210, 255, 0.15);
 }
@@ -837,7 +837,7 @@ body {
 }
 
 /* Action Buttons */
-.castium-btn-primary {
+.gasp-btn-primary {
     background: #ff3344;
     border: none;
     color: #ffffff;
@@ -850,13 +850,13 @@ body {
     box-shadow: 0 4px 12px rgba(255, 51, 68, 0.3);
 }
 
-.castium-btn-primary:hover {
+.gasp-btn-primary:hover {
     background: #ff4757;
     box-shadow: 0 6px 20px rgba(255, 51, 68, 0.5);
     transform: translateY(-1px);
 }
 
-.castium-btn-secondary {
+.gasp-btn-secondary {
     background: var(--pill-bg, #242832);
     border: 1px solid var(--pill-border, #333947);
     color: var(--text-main, #ffffff);
@@ -868,7 +868,7 @@ body {
     transition: all 0.15s ease;
 }
 
-.castium-btn-secondary:hover {
+.gasp-btn-secondary:hover {
     background: var(--card-border-hover, #2d3340);
     border-color: var(--accent-blue, #424a5d);
     color: var(--text-main, #ffffff);
@@ -924,7 +924,7 @@ body {
 .tx-pulse-dot.active {
     background: #22c55e;
     box-shadow: 0 0 8px #22c55e;
-    animation: Castium-pulse 1.2s infinite;
+    animation: Gasp-pulse 1.2s infinite;
 }
 
 .tx-pulse-dot.idle {
@@ -1124,7 +1124,7 @@ body {
 }
 
 /* Modals & Dialog Backdrops */
-.castium-modal-backdrop {
+.gasp-modal-backdrop {
     position: fixed;
     top: 0;
     left: 0;
@@ -1144,7 +1144,7 @@ body {
     animation: modalFadeIn 0.15s ease-out;
 }
 
-.castium-modal {
+.gasp-modal {
     background: var(--card-bg, #181b22);
     border: 1px solid var(--card-border, #2d3342);
     border-radius: 14px;
@@ -1175,38 +1175,13 @@ body {
 }
 
 @media (max-width: 768px), (max-height: 700px) {
-    .castium-modal-backdrop {
+    .gasp-modal-backdrop {
         padding: 8px;
     }
-    .castium-modal {
+    .gasp-modal {
         padding: 16px;
         border-radius: 10px;
         max-height: 94vh;
     }
 }
 
-
-/* Smooth SortableJS drag-and-drop & zero text selection while dragging */
-.gasp-drag-handle {
-    user-select: none;
-    -webkit-user-select: none;
-}
-
-body.gasp-is-dragging,
-body.gasp-is-dragging * {
-    user-select: none !important;
-    -webkit-user-select: none !important;
-    cursor: grabbing !important;
-}
-
-.gasp-sortable-ghost {
-    opacity: 0.35;
-    outline: 2px dashed #3b82f6;
-    border-radius: 6px;
-}
-
-.gasp-sortable-drag {
-    opacity: 0.92;
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
-    transform: scale(1.01);
-}

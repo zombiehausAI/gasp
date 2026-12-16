@@ -10,7 +10,6 @@
       "gasp/1.0.0": {
         "dependencies": {
           "Gasp.Core": "1.0.0",
-          "MudBlazor": "8.5.1",
           "Photino.Blazor": "4.0.13",
           "runtimepack.Microsoft.NETCore.App.Runtime.linux-x64": "10.0.16"
         },
@@ -999,28 +998,6 @@
           }
         }
       },
-      "Microsoft.Extensions.Localization/9.0.1": {
-        "dependencies": {
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0",
-          "Microsoft.Extensions.Localization.Abstractions": "9.0.1",
-          "Microsoft.Extensions.Logging.Abstractions": "9.0.1",
-          "Microsoft.Extensions.Options": "9.0.1"
-        },
-        "runtime": {
-          "lib/net9.0/Microsoft.Extensions.Localization.dll": {
-            "assemblyVersion": "9.0.0.0",
-            "fileVersion": "9.0.124.61009"
-          }
-        }
-      },
-      "Microsoft.Extensions.Localization.Abstractions/9.0.1": {
-        "runtime": {
-          "lib/net9.0/Microsoft.Extensions.Localization.Abstractions.dll": {
-            "assemblyVersion": "9.0.0.0",
-            "fileVersion": "9.0.124.61009"
-          }
-        }
-      },
       "Microsoft.Extensions.Logging/9.0.1": {
         "dependencies": {
           "Microsoft.Extensions.DependencyInjection": "9.0.1",
@@ -1118,19 +1095,6 @@
           "lib/net9.0/Microsoft.JSInterop.dll": {
             "assemblyVersion": "9.0.0.0",
             "fileVersion": "9.0.124.61009"
-          }
-        }
-      },
-      "MudBlazor/8.5.1": {
-        "dependencies": {
-          "Microsoft.AspNetCore.Components": "9.0.1",
-          "Microsoft.AspNetCore.Components.Web": "9.0.1",
-          "Microsoft.Extensions.Localization": "9.0.1"
-        },
-        "runtime": {
-          "lib/net9.0/MudBlazor.dll": {
-            "assemblyVersion": "8.5.1.0",
-            "fileVersion": "8.5.1.0"
           }
         }
       },
@@ -1387,20 +1351,6 @@
       "path": "microsoft.extensions.filesystemglobbing/9.0.1",
       "hashPath": "microsoft.extensions.filesystemglobbing.9.0.1.nupkg.sha512"
     },
-    "Microsoft.Extensions.Localization/9.0.1": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-UgvX4Yb2T3tEsKT30ktZr0H7kTRPapCgEH0bdTwxiEGSdA39/hAQMvvb+vgHpqmevDU5+puyI9ujRkmmbF946w==",
-      "path": "microsoft.extensions.localization/9.0.1",
-      "hashPath": "microsoft.extensions.localization.9.0.1.nupkg.sha512"
-    },
-    "Microsoft.Extensions.Localization.Abstractions/9.0.1": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-CABog43lyaZQMjmlktuImCy6zmAzRBaXqN81uPaMQjlp//ISDVYItZPh6KWpWRF4MY/B67X5oDc3JTUpfdocZw==",
-      "path": "microsoft.extensions.localization.abstractions/9.0.1",
-      "hashPath": "microsoft.extensions.localization.abstractions.9.0.1.nupkg.sha512"
-    },
     "Microsoft.Extensions.Logging/9.0.1": {
       "type": "package",
       "serviceable": true,
@@ -1456,13 +1406,6 @@
       "sha512": "sha512-/xBwIfb0YoC2Muv6EsHjxpqZw2aKv94+i0g0FWZvqvGv3DeAy+8wipAuECVvKYEs2EIclRD41bjajHLoD6mTtw==",
       "path": "microsoft.jsinterop/9.0.1",
       "hashPath": "microsoft.jsinterop.9.0.1.nupkg.sha512"
-    },
-    "MudBlazor/8.5.1": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-xzGhtY60e1fvvyI7rJSYYV0UEkvY8niKuTaqby19cb8rELd29EpPU439RVL8KjVSMy473BEcpgYWBRAoDPGl8A==",
-      "path": "mudblazor/8.5.1",
-      "hashPath": "mudblazor.8.5.1.nupkg.sha512"
     },
     "NLua/1.7.9": {
       "type": "package",

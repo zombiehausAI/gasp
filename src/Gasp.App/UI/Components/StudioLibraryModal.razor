@@ -1,95 +1,4027 @@
+@using Gasp.Audio
+@using Gasp.Configuration
+@using Gasp.Server
+@using System.IO
+@using System.Text.Json
+@using System.Threading
+@implements IDisposable
+@inject IMultiStationManager StationManager
+@inject IProfileManager ProfileManager
 @inject LocalMusicPlayerService LocalPlayer
+@inject IThemeService ThemeService
+@inject IJSRuntime JSRuntime
 @inject ILibraryDatabaseService LibraryDb
 @inject ILibraryIndexService LibraryScanner
-@inject ISnackbar Snackbar
 
-<MudDialog>
-    <DialogContent>
-        <MudStack Row="true" Spacing="2" Class="mb-3" AlignItems="AlignItems.Center">
-            <MudTextField T="string" @bind-Value="_folderPath" Label="Music Folder Path" Placeholder="/home/user/Music"
-                          Variant="Variant.Outlined" Dense="true" Class="flex-grow-1" />
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.FolderOpen"
-                       OnClick="ScanFolderAsync" Disabled="_isScanning">
-                @(_isScanning ? "Scanning..." : "Scan Folder")
-            </MudButton>
-            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="LoadAllToDeck">
-                Load All to Deck
-            </MudButton>
-        </MudStack>
+@if (IsOpen) {
+    <div class="gasp-modal-backdrop @(_windowSize == "fullscreen" ? "studio-backdrop-maximized" : "")">
+        <div class="gasp-modal studio-modal size-@(_windowSize) @(IsLightTheme ? "theme-light" : "")" @onclick:stopPropagation="true">
+            
+            <!-- 1. Modern Console Glass Header -->
+            <div class="studio-header">
+                <div class="studio-header-left">
+                    <div class="studio-logo-icon">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 18V5l12-2v13"></path>
+                            <circle cx="6" cy="18" r="3"></circle>
+                            <circle cx="18" cy="16" r="3"></circle>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="studio-header-title-row">
+                            <h3 class="studio-title">Studio Library &amp; Playlist Manager</h3>
+                            <span class="studio-badge-pro">Broadcast Studio Edition</span>
+                            @if (CurrentStation?.IsLive == true) {
+                                <span class="studio-onair-live-pill">
+                                    <span class="studio-onair-live-dot"></span>
+                                    ON AIR
+                                </span>
+                            }
+                        </div>
+                        <p class="studio-subtitle">Professional radio curation, automation tools, headphone cue auditioning, and multi-station routing</p>
+                    </div>
+                </div>
 
-        <MudTextField T="string" @bind-Value="_searchQuery" Placeholder="Search title, artist, album..."
-                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
-                      Variant="Variant.Outlined" Dense="true" Class="mb-3" Immediate="true" />
+                <div class="studio-header-right">
+                    <!-- Target Station Selector -->
+                    <div class="studio-channel-pill" title="Target broadcast station routing">
+                        <span class="studio-channel-label">Channel:</span>
+                        <select class="studio-channel-select" value="@SelectedStationId" @onchange="OnStationChanged">
+                            @foreach (var s in StationManager.GetAllStations()) {
+                                <option value="@s.Config.Id">@s.Config.Name @(s.Config.IsPrimary ? "★" : "") (@s.Config.MountPoint)</option>
+                            }
+                        </select>
+                    </div>
 
-        <MudTable Items="@FilteredTracks" Dense="true" Hover="true" FixedHeader="true" Height="420px">
-            <HeaderContent>
-                <MudTh>Title</MudTh>
-                <MudTh>Artist</MudTh>
-                <MudTh>Album</MudTh>
-                <MudTh>Duration</MudTh>
-                <MudTh>Action</MudTh>
-            </HeaderContent>
-            <RowTemplate>
-                <MudTd>@context.Title</MudTd>
-                <MudTd>@context.Artist</MudTd>
-                <MudTd>@context.Album</MudTd>
-                <MudTd>@context.FormattedDuration</MudTd>
-                <MudTd>
-                    <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small" Color="Color.Success"
-                                   OnClick="@(() => PlaySingle(context))" />
-                </MudTd>
-            </RowTemplate>
-        </MudTable>
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="Close">Close</MudButton>
-    </DialogActions>
-</MudDialog>
+                    <!-- Show Duration Clock Pill -->
+                    <div class="studio-show-clock-pill" @onclick="OpenTargetTimeDialog" title="Click to configure Target Show Duration">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <polyline points="12 6 12 12 16 14"></polyline>
+                        </svg>
+                        <span class="studio-clock-time">@FormatTotalDuration(TotalPlaylistDuration)</span>
+                        <span class="studio-clock-count">(@CurrentPlayer.Playlist.Count tracks)</span>
+                        @if (_targetShowDuration.HasValue) {
+                            <span class="studio-clock-target @(TargetDiffClass)">@TargetDiffText</span>
+                        }
+                    </div>
+
+                    <!-- Live Mic Broadcast & Auto-Ducking HUD -->
+                    <div class="studio-mic-hud @(EffectiveMixer?.IsMicLive == true ? "live" : "muted")" title="Microphone Broadcast & Auto-Ducking Control">
+                        <button class="studio-mic-btn @(EffectiveMixer?.IsMicLive == true ? "live" : "")"
+                                @onclick="HandleToggleMic"
+                                @onmousedown="HandleMicDown"
+                                @onmouseup="HandleMicUp"
+                                title="@(EffectiveMixer?.IsMicLive == true ? "🔴 ON AIR (Click or release to mute; auto-ducks music by -14dB)" : "🎙️ Mic Muted (Click or hold to talk)")">
+                            <span class="studio-mic-pulse @(EffectiveMixer?.IsMicLive == true ? "pulsing" : "")"></span>
+                            <span class="studio-mic-text">@(EffectiveMixer?.IsMicLive == true ? "ON AIR" : "TALK")</span>
+                        </button>
+                        <button class="studio-mic-sub-btn @(EffectiveMicService?.IsMonitoring == true ? "active" : "")"
+                                @onclick="HandleToggleHearMyself"
+                                title="Mic Monitor (Sidetone): Hear yourself in headphones">
+                            🎧
+                        </button>
+                    </div>
+
+                    <!-- Top Action Buttons -->
+                    <button class="studio-action-btn primary" @onclick="OpenAddAudioFilesDialog" title="Add individual audio files">
+                        <span>+ Add Files</span>
+                    </button>
+                    <button class="studio-action-btn secondary" @onclick="AddMusicFolderAsync" title="Browse and add a music folder to your library">
+                        <span>📁 Add Folder</span>
+                    </button>
+                    <button class="studio-action-btn secondary" @onclick="OpenLoadPlaylistDialog" title="Import M3U / M3U8 / JSON playlist">
+                        <span>📂 Import</span>
+                    </button>
+                    <button class="studio-action-btn secondary" @onclick="OpenSavePlaylistDialog" title="Save current library as M3U / JSON">
+                        <span>💾 Save</span>
+                    </button>
+
+                    <div class="studio-size-segmented-pill" title="Window Size Preset">
+                        <button class="studio-size-pill-btn @(_windowSize == "standard" ? "active" : "")" 
+                                @onclick='() => SetWindowSize("standard")' 
+                                title="Standard View (1180 × 760)">
+                            Standard
+                        </button>
+                        <button class="studio-size-pill-btn @(_windowSize == "large" ? "active" : "")" 
+                                @onclick='() => SetWindowSize("large")' 
+                                title="Large View (1560 × 900) - Wide layout for 15,000+ tracks">
+                            Large
+                        </button>
+                        <button class="studio-size-pill-btn @(_windowSize == "fullscreen" ? "active" : "")" 
+                                @onclick='() => SetWindowSize("fullscreen")' 
+                                title="Full Screen Edge-to-Edge Console">
+                            ⛶ Full
+                        </button>
+                    </div>
+                    <button class="studio-close-btn" @onclick="Close" title="Close Studio">✕</button>
+                </div>
+            </div>
+
+            <!-- Background Scan Progress Banner -->
+            @if (IsScanningLibrary) {
+                <div class="studio-scan-banner">
+                    <div class="studio-scan-info">
+                        <span class="studio-scan-dot"></span>
+                        <span class="studio-scan-label">Indexing Audio Tracks:</span>
+                        <span class="studio-scan-file" title="@ScanCurrentFile">@ScanCurrentFile</span>
+                        <span class="studio-scan-counter">(@ScanScannedCount / @ScanTotalCount)</span>
+                    </div>
+                    <button class="studio-scan-cancel-btn" @onclick="CancelLibraryScan" title="Cancel indexing">
+                        Cancel Indexing
+                    </button>
+                </div>
+            }
+
+            <!-- 2. Playlist Automation & Curation Command Bar -->
+            <div class="studio-tools-command-bar">
+                <div class="studio-tools-group">
+                    <span class="studio-tools-group-label">Hygiene</span>
+                    <button class="studio-tool-btn" @onclick="DeduplicatePlaylist" title="Detect and remove duplicate tracks by path or Title + Artist">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                        <span>Deduplicate</span>
+                    </button>
+                    <button class="studio-tool-btn" @onclick="PruneMissingFilesAsync" title="Scan playlist and remove tracks whose audio files are missing or unmounted">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                            <line x1="12" y1="9" x2="12" y2="13"></line>
+                            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                        </svg>
+                        <span>Prune Missing</span>
+                    </button>
+                </div>
+
+                <div class="studio-tools-separator"></div>
+
+                <div class="studio-tools-group">
+                    <span class="studio-tools-group-label">Smart Rotation</span>
+                    <button class="studio-tool-btn" @onclick="ReshufflePlaylistOrder" title="Permanently reshuffle the active playlist order in-place">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="16 3 21 3 21 8"></polyline>
+                            <line x1="4" y1="20" x2="21" y2="3"></line>
+                            <polyline points="21 16 21 21 16 21"></polyline>
+                            <line x1="15" y1="15" x2="21" y2="21"></line>
+                            <line x1="4" y1="4" x2="9" y2="9"></line>
+                        </svg>
+                        <span>Reshuffle Order</span>
+                    </button>
+                    <button class="studio-tool-btn" @onclick="ApplyArtistSeparation" title="Evenly space tracks by the same artist across the set to avoid back-to-back artist fatigue">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <path d="M8 12h8"></path>
+                        </svg>
+                        <span>Artist Separation</span>
+                    </button>
+                    <button class="studio-tool-btn" @onclick="OpenJingleDialog" title="Automatically inject a station ID, jingle, or voice drop every N songs">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        </svg>
+                        <span>Insert Jingles</span>
+                    </button>
+                </div>
+
+                <div class="studio-tools-separator"></div>
+
+                <div class="studio-tools-group">
+                    <span class="studio-tools-group-label">Show Timing</span>
+                    <button class="studio-tool-btn" @onclick="OpenTargetTimeDialog" title="Set planned show duration (e.g. 60 or 120 minutes)">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <polyline points="12 6 12 12 16 14"></polyline>
+                        </svg>
+                        <span>Target Duration</span>
+                    </button>
+                </div>
+
+                <div class="studio-tools-separator"></div>
+
+                <div class="studio-tools-group">
+                    <span class="studio-tools-group-label">Display</span>
+                    <button class="studio-tool-btn @(ShowAlbumArt ? "active" : "")" @onclick="@(() => ShowAlbumArt = !ShowAlbumArt)" title="Toggle album art display in library">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                            <polyline points="21 15 16 10 5 21"></polyline>
+                        </svg>
+                        <span>@(ShowAlbumArt ? "Hide Art" : "Show Art")</span>
+                    </button>
+                </div>
+
+                <div class="studio-tools-separator"></div>
+
+                <div class="studio-tools-group" style="position: relative;">
+                    <span class="studio-tools-group-label">Transitions</span>
+                    <button class="studio-tool-btn @(CurrentPlayer.EnableCrossfade ? "active" : "")"
+                            @onclick="@(() => CurrentPlayer.EnableCrossfade = !CurrentPlayer.EnableCrossfade)"
+                            title="Toggle automatic crossfading between tracks">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="16 3 21 3 21 8"></polyline>
+                            <line x1="4" y1="20" x2="21" y2="3"></line>
+                            <polyline points="21 16 21 21 16 21"></polyline>
+                            <line x1="15" y1="15" x2="21" y2="21"></line>
+                        </svg>
+                        <span>⚡ @(CurrentPlayer.EnableCrossfade ? $"X-Fade {CurrentPlayer.CrossfadeDurationSeconds:0.#}s" : "X-Fade OFF")</span>
+                    </button>
+                    <button class="studio-tool-btn @(_showCrossfadeDialog ? "active" : "")"
+                            @onclick="@(() => _showCrossfadeDialog = true)"
+                            title="Configure Crossfade &amp; Song Fade Times">
+                        <span>⚙️ Settings</span>
+                    </button>
+                </div>
+
+                @if (!string.IsNullOrEmpty(_toolStatusMessage)) {
+                    <div class="studio-tool-toast">
+                        <span>@_toolStatusMessage</span>
+                        <button class="studio-tool-toast-close" @onclick="@(() => _toolStatusMessage = "")">✕</button>
+                    </div>
+                }
+            </div>
+
+            <!-- 3. Main Studio Split Workspace -->
+            <div class="studio-workspace">
+                
+                <!-- Left Sidebar: Folders, Playlists, Channels -->
+                <div class="studio-sidebar">
+                    
+                    <!-- Section A: 100% User-Defined Music Folders -->
+                    <div class="studio-sidebar-section">
+                        <div class="studio-section-header">
+                            <div class="studio-section-title-wrap">
+                                <span class="studio-section-title">My Music Folders</span>
+                                <span class="studio-section-count">(@_configuredFolders.Count)</span>
+                            </div>
+                            <div class="studio-folder-header-actions">
+                                <label class="studio-checkbox-label" title="Scan subdirectories inside music folders">
+                                    <input type="checkbox" checked="@ScanSubfolders" @onchange="@((ChangeEventArgs e) => ScanSubfolders = (bool)(e.Value ?? true))" />
+                                    <span>Subfolders</span>
+                                </label>
+                                <button class="studio-mini-btn primary" @onclick="AddMusicFolderAsync" title="Choose any folder from local or cloud drives">
+                                    + Add
+                                </button>
+                            </div>
+                        </div>
+
+                        @if (_configuredFolders.Count == 0) {
+                            <div class="studio-empty-folders-box">
+                                <div class="studio-empty-folders-icon">📁</div>
+                                <div class="studio-empty-folders-title">No Folders Configured</div>
+                                <p class="studio-empty-folders-desc">
+                                    Add your specific music folders from any local drive (C:, D:) or cloud drive (Google Drive, pCloud).
+                                </p>
+                                <button class="studio-action-btn primary small" @onclick="AddMusicFolderAsync">
+                                    + Add Music Folder
+                                </button>
+                            </div>
+                        } else {
+                            <div class="studio-folder-cards-list">
+                                @foreach (var folder in _configuredFolders) {
+                                    bool isFolderSelected = _libraryViewMode == "SUBFOLDERS" && string.Equals(_selectedSubfolderPath, folder, StringComparison.OrdinalIgnoreCase);
+                                    <div class="studio-folder-card-wrap">
+                                        <div class="studio-folder-card @(isFolderSelected ? "active" : "")">
+                                            <div class="studio-folder-card-main" @onclick="@(() => SelectFolderFilter(folder))" title="Filter tracks to this folder">
+                                                <span class="studio-folder-icon">@GetFolderIcon(folder)</span>
+                                                <div class="studio-folder-text-wrap">
+                                                    <div class="studio-folder-name" title="@folder">@GetFolderName(folder)</div>
+                                                    <div class="studio-folder-path" title="@folder">@folder</div>
+                                                </div>
+                                            </div>
+                                            <div class="studio-folder-card-actions">
+                                                <button class="studio-folder-scan-btn" @onclick="@(() => StartBackgroundScan(folder))" title="Scan this folder in background (SQLite cached)">
+                                                    <span>▶ Scan</span>
+                                                </button>
+                                                <div class="studio-folder-subactions">
+                                                    <button class="studio-mini-icon-btn @(_expandedFolders.Contains(folder) ? "active" : "")" @onclick="@(() => ToggleExpandFolder(folder))" title="Toggle subfolder tree">
+                                                        📁
+                                                    </button>
+                                                    <button class="studio-mini-icon-btn" @onclick="@(() => EditMusicFolderAsync(folder))" title="Change folder path">
+                                                        ✏️
+                                                    </button>
+                                                    <button class="studio-mini-icon-btn danger" @onclick="@(() => RemoveMusicFolder(folder))" title="Remove this folder and its tracks from library">
+                                                        🗑️
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        @if (_expandedFolders.Contains(folder)) {
+                                            <div class="studio-subfolder-tree">
+                                                @{
+                                                    var treeNode = _folderTree.FirstOrDefault(t => string.Equals(t.FullPath, folder, StringComparison.OrdinalIgnoreCase));
+                                                    if (treeNode != null && treeNode.Children.Count > 0) {
+                                                        @RenderSubfolderNodes(treeNode.Children)
+                                                    } else {
+                                                        <div class="studio-subfolder-empty">No subdirectories detected</div>
+                                                    }
+                                                }
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Section B: Saved Mixes & Playlists -->
+                    <div class="studio-sidebar-section flex-grow">
+                        <div class="studio-section-header">
+                            <div class="studio-section-title-wrap">
+                                <span class="studio-section-title">Saved Playlists</span>
+                                <span class="studio-section-count">(@_savedPlaylists.Count)</span>
+                            </div>
+                            <span class="studio-section-subtitle">~/.gasp/playlists</span>
+                        </div>
+
+                        @if (_savedPlaylists.Count == 0) {
+                            <div class="studio-empty-playlists-box">
+                                No saved mixes found.<br />Use "💾 Save" to store custom playlists.
+                            </div>
+                        } else {
+                            <div class="studio-playlists-list">
+                                @foreach (var pl in _savedPlaylists) {
+                                    <div class="studio-playlist-card">
+                                        <div class="studio-playlist-main">
+                                            <span class="studio-playlist-icon">📜</span>
+                                            <span class="studio-playlist-name" title="@pl">@pl</span>
+                                        </div>
+                                        <div class="studio-playlist-actions">
+                                            <button class="studio-pl-btn load" @onclick="@(() => LoadSavedPlaylist(pl))" title="Load into Active Channel">Load</button>
+                                            <button class="studio-pl-btn merge" @onclick="@(() => MergeSavedPlaylist(pl))" title="Merge tracks into current queue">Merge</button>
+                                            <button class="studio-pl-btn icon" @onclick="@(() => CloneSavedPlaylist(pl))" title="Duplicate playlist">📋</button>
+                                            <button class="studio-pl-btn icon" @onclick="@(() => OpenRenamePlaylistDialog(pl))" title="Rename playlist">✏️</button>
+                                            <button class="studio-pl-btn icon danger" @onclick="@(() => DeleteSavedPlaylist(pl))" title="Delete playlist">🗑️</button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Section C: Multi-Station Direct Switcher -->
+                    <div class="studio-sidebar-section station-section">
+                        <span class="studio-section-title">Switch Channel Station</span>
+                        <div class="studio-station-list">
+                            @foreach (var s in StationManager.GetAllStations()) {
+                                <div class="studio-station-chip @(s.Config.Id == SelectedStationId ? "active" : "")"
+                                     @onclick="@(() => SwitchStation(s.Config.Id))">
+                                    <div class="studio-station-chip-left">
+                                        <span class="studio-station-dot @(s.IsLive ? "live" : "")"></span>
+                                        <span class="studio-station-name">@s.Config.Name</span>
+                                    </div>
+                                    <span class="studio-station-count">@s.Player.Playlist.Count trks</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Right Main Area: Search / Filters, Batch Toolbar, Track Table -->
+                <div class="studio-main-area">
+
+                    <!-- View Mode Toggle Bar (Active Queue vs Library DB) -->
+                    <div class="studio-view-mode-bar">
+                        <div class="studio-view-mode-pills">
+                            <button class="studio-view-mode-btn @(_libraryViewMode == "ALL" ? "active" : "")" @onclick='() => SwitchViewMode("ALL")'>
+                                <span>🎶 Active Queue</span>
+                                <span class="studio-pill-badge">@CurrentPlayer.Playlist.Count</span>
+                            </button>
+                            <button class="studio-view-mode-btn @(_libraryViewMode == "SUBFOLDERS" ? "active" : "")" @onclick='() => SwitchViewMode("SUBFOLDERS")'>
+                                <span>📁 Library DB</span>
+                                <span class="studio-pill-badge">@(_sqliteTrackCount.ToString("N0"))</span>
+                            </button>
+                        </div>
+
+                        @if (_libraryViewMode == "SUBFOLDERS") {
+                            <div class="studio-subfolder-filter-indicator">
+                                @if (!string.IsNullOrEmpty(_selectedSubfolderPath)) {
+                                    <span class="studio-subfolder-tag" title="@_selectedSubfolderPath">📂 @_selectedSubfolderPath</span>
+                                    <label class="studio-checkbox-label" title="Include child subdirectories">
+                                        <input type="checkbox" checked="@_includeNestedSubfolders" @onchange="OnIncludeNestedChanged" />
+                                        <span>Subfolders</span>
+                                    </label>
+                                    <button class="studio-action-btn primary small" @onclick="@(() => EnqueueSubfolderAsync(_selectedSubfolderPath, _includeNestedSubfolders))" title="Enqueue all tracks from this subfolder into the broadcast channel">
+                                        + Enqueue Folder
+                                    </button>
+                                    <button class="studio-mini-icon-btn" @onclick="ClearSubfolderFilter" title="Show all indexed library tracks">
+                                        ✕
+                                    </button>
+                                } else {
+                                    <span class="studio-subfolder-hint">Showing all indexed library tracks across folders. Click a folder on the left to filter.</span>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Search & Filter Bar -->
+                    <div class="studio-filter-strip">
+                        <div class="studio-search-wrap">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <input class="studio-search-input" placeholder="Search by title, artist, or album..."
+                                   value="@SearchQuery" @oninput="OnSearchInput" />
+                            @if (!string.IsNullOrEmpty(SearchQuery)) {
+                                <button class="studio-search-clear-btn" @onclick="ClearSearch">✕</button>
+                            }
+                        </div>
+
+                        <div class="studio-filter-controls">
+                            <!-- Format Filter -->
+                            <div class="studio-filter-item">
+                                <span class="studio-filter-label">Format:</span>
+                                <select class="studio-filter-select" value="@FormatFilter" @onchange="OnFormatFilterChanged">
+                                    <option value="ALL">All Formats</option>
+                                    <option value="MP3">MP3</option>
+                                    <option value="FLAC">FLAC</option>
+                                    <option value="WAV">WAV</option>
+                                    <option value="M4A">M4A / AAC</option>
+                                    <option value="OGG">OGG</option>
+                                </select>
+                            </div>
+
+                            <!-- Source Filter -->
+                            <div class="studio-filter-item">
+                                <span class="studio-filter-label">Source:</span>
+                                <select class="studio-filter-select" value="@SourceFilter" @onchange="OnSourceFilterChanged">
+                                    <option value="ALL">All Sources</option>
+                                    <option value="LOCAL">Local Drives</option>
+                                    <option value="CLOUD">Cloud Drives (G:, P:, etc.)</option>
+                                </select>
+                            </div>
+
+                            <!-- Sort Column -->
+                            <div class="studio-filter-item">
+                                <span class="studio-filter-label">Sort:</span>
+                                <select class="studio-filter-select" value="@SortColumn" @onchange="OnSortColumnChanged">
+                                    <option value="Title">Track Title</option>
+                                    <option value="Artist">Artist Name</option>
+                                    <option value="Duration">Duration</option>
+                                    <option value="Type">File Format</option>
+                                </select>
+                                <button class="studio-sort-dir-btn" @onclick="ToggleSortDirection" title="@(SortDescending ? "Descending" : "Ascending")">
+                                    @(SortDescending ? "↓" : "↑")
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Batch Operations Bar (Visible when tracks selected or for full set actions) -->
+                    <div class="studio-batch-strip">
+                        <div class="studio-batch-left">
+                            <span class="studio-batch-count">
+                                <strong>@SelectedTrackIds.Count</strong> of @TotalDisplayedTracksCount.ToString("N0") selected
+                            </span>
+                            @if (SelectedTrackIds.Count > 0) {
+                                <button class="studio-batch-btn primary" @onclick="PlayFirstSelected" title="Play the first selected track immediately">
+                                    ▶ Play Selected
+                                </button>
+                                @if (_libraryViewMode == "SUBFOLDERS") {
+                                    <button class="studio-batch-btn" @onclick="EnqueueSelectedTracks" title="Add selected tracks to active broadcast channel queue">
+                                        + Enqueue Selected
+                                    </button>
+                                } else {
+                                    <button class="studio-batch-btn" @onclick="MoveSelectedToTop" title="Move selected tracks to the top of the queue">
+                                        ⬆ Move to Top
+                                    </button>
+                                    <button class="studio-batch-btn" @onclick="MoveSelectedToBottom" title="Move selected tracks to the bottom of the queue">
+                                        ⬇ Move to Bottom
+                                    </button>
+                                    <button class="studio-batch-btn danger" @onclick="RemoveSelectedTracks" title="Remove selected tracks from playlist">
+                                        🗑 Remove Selected
+                                    </button>
+                                }
+                            }
+                        </div>
+
+                        <div class="studio-batch-right">
+                            <button class="studio-batch-link" @onclick="SelectAllVisible">Select Page</button>
+                            <span class="studio-batch-dot">•</span>
+                            <button class="studio-batch-link" @onclick="InvertSelection">Invert</button>
+                            <span class="studio-batch-dot">•</span>
+                            <button class="studio-batch-link" @onclick="ClearSelection">Deselect</button>
+                            @if (_libraryViewMode == "ALL") {
+                                <span class="studio-batch-dot">•</span>
+                                <button class="studio-batch-link" @onclick="ClearEntirePlaylist" style="color: #ef4444;">Clear All Tracks</button>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Track Table -->
+                    <div class="studio-table-container">
+                        @if (_isLoadingDbTracks) {
+                            <div class="studio-empty-table-state">
+                                <div class="studio-empty-table-icon">⏳</div>
+                                <div class="studio-empty-table-title">Querying Database...</div>
+                                <p class="studio-empty-table-desc">Loading indexed tracks from SQLite</p>
+                            </div>
+                        } else if (TotalDisplayedTracksCount == 0) {
+                            <div class="studio-empty-table-state">
+                                <div class="studio-empty-table-icon">🎵</div>
+                                <div class="studio-empty-table-title">No Audio Tracks Found</div>
+                                <p class="studio-empty-table-desc">
+                                    @if (!string.IsNullOrEmpty(SearchQuery) || FormatFilter != "ALL" || SourceFilter != "ALL") {
+                                        <span>No tracks match your current filters. Try resetting search or filters.</span>
+                                    } else if (_libraryViewMode == "SUBFOLDERS") {
+                                        <span>No tracks indexed in this folder. Click "▶ Scan" on the left to index audio files into SQLite.</span>
+                                    } else {
+                                        <span>Your channel playlist is empty. Switch to "Library DB" or click "+ Add Files" to get started.</span>
+                                    }
+                                </p>
+                                <div class="studio-empty-table-actions">
+                                    <button class="studio-action-btn primary" @onclick="OpenAddAudioFilesDialog">+ Add Audio Files</button>
+                                    <button class="studio-action-btn secondary" @onclick="AddMusicFolderAsync">📁 Configure Music Folder</button>
+                                </div>
+                            </div>
+                        } else {
+                            <table class="studio-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 44px; text-align: center;">
+                                            <input type="checkbox" checked="@(SelectedTrackIds.Count > 0 && SelectedTrackIds.Count == PagedTracks.Count)"
+                                                   @onchange="@((ChangeEventArgs e) => { if ((bool)(e.Value ?? false)) SelectAllVisible(); else ClearSelection(); })" />
+                                        </th>
+                                        <th style="width: 50px; text-align: center;">#</th>
+                                        <th style="width: 90px; text-align: center;">Status</th>
+                                        <th>Track Title &amp; Artist</th>
+                                        <th style="width: 130px;">Album</th>
+                                        <th style="width: 80px; text-align: center;">Type</th>
+                                        <th style="width: 90px; text-align: right;">Duration</th>
+                                        <th style="width: 140px; text-align: right;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var (track, idx) in PagedTracks.Select((t, i) => (t, (CurrentPage - 1) * PageSize + i + 1))) {
+                                        bool isSelected = SelectedTrackIds.Contains(track.Id);
+                                        bool isOnAir = CurrentPlayer.CurrentTrack?.Id == track.Id && CurrentPlayer.IsPlaying;
+                                        bool isCue = _auditionTrackId == track.Id;
+                                        bool isMissing = _missingTrackIds.Contains(track.Id);
+
+                                        <tr class="studio-table-row @(isOnAir ? "row-on-air" : "") @(isCue ? "row-cue" : "") @(isSelected ? "row-selected" : "")">
+                                            <!-- Checkbox Selection -->
+                                            <td style="text-align: center;">
+                                                <input type="checkbox" checked="@isSelected" @onchange="@(() => ToggleTrackSelection(track.Id))" />
+                                            </td>
+
+                                            <!-- Order Number -->
+                                            <td style="text-align: center;" class="studio-track-num">
+                                                @idx
+                                            </td>
+
+                                            <!-- Status Indicator -->
+                                            <td style="text-align: center;">
+                                                @if (isOnAir) {
+                                                    <span class="studio-status-badge onair">
+                                                        <span class="studio-status-dot pulse"></span>
+                                                        ON AIR
+                                                    </span>
+                                                } else if (isCue) {
+                                                    <span class="studio-status-badge cue">
+                                                        🎧 CUE
+                                                    </span>
+                                                } else if (isMissing) {
+                                                    <span class="studio-status-badge missing" title="Audio file not found on disk">
+                                                        ⚠️ MISSING
+                                                    </span>
+                                                } else {
+                                                    <span class="studio-status-badge idle">READY</span>
+                                                }
+                                            </td>
+
+                                            <!-- Track Title & Artist -->
+                                            <td>
+                                                <div class="studio-track-info-cell" style="display: flex; align-items: center; gap: 10px;">
+                                                    @if (ShowAlbumArt) {
+                                                        @if (track.HasCoverArt && !string.IsNullOrEmpty(track.CoverArtBase64)) {
+                                                            <img src="@track.CoverArtBase64" class="studio-track-art-thumb" style="width: 34px; height: 34px; border-radius: 4px; object-fit: cover; border: 1px solid rgba(255,255,255,0.15); flex-shrink: 0;" alt="Artwork" />
+                                                        } else {
+                                                            <div class="studio-track-art-thumb placeholder" style="width: 34px; height: 34px; border-radius: 4px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; font-size: 14px; color: rgba(255,255,255,0.4); flex-shrink: 0;">
+                                                                🎵
+                                                            </div>
+                                                        }
+                                                    }
+                                                    <div style="flex: 1; min-width: 0;">
+                                                        <div class="studio-track-title-line">
+                                                            <span class="studio-track-title" title="@track.Title">@track.Title</span>
+                                                            @if (IsCloudPath(track.FilePath)) {
+                                                                <span class="studio-cloud-chip" title="Cloud Track: @track.FilePath">☁️ Cloud</span>
+                                                            }
+                                                        </div>
+                                                        <div class="studio-track-artist-line" title="@track.Artist">
+                                                            <span class="studio-track-artist">@track.Artist</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </td>
+
+                                            <!-- Album -->
+                                            <td class="studio-track-album-cell">
+                                                <span class="studio-track-album" title="@(string.IsNullOrEmpty(track.Album) ? "Unknown Album" : track.Album)">
+                                                    @(string.IsNullOrEmpty(track.Album) ? "—" : track.Album)
+                                                </span>
+                                            </td>
+
+                                            <!-- Type Pill -->
+                                            <td style="text-align: center;">
+                                                <span class="studio-type-pill @GetFormatClass(track.FilePath)">
+                                                    @GetFormatName(track.FilePath)
+                                                </span>
+                                            </td>
+
+                                            <!-- Duration -->
+                                            <td style="text-align: right;" class="studio-track-duration">
+                                                @track.Duration.ToString(@"mm\:ss")
+                                            </td>
+
+                                            <!-- Quick Row Actions -->
+                                            <td style="text-align: right;">
+                                                <div class="studio-row-actions">
+                                                    <!-- Cue Audition Button -->
+                                                    <button class="studio-mini-action-btn cue @(isCue ? "active" : "")"
+                                                            @onclick="@(() => ToggleAuditionTrack(track))"
+                                                            title="@(isCue ? "Stop Audition" : "Private Headphone Cue")">
+                                                        🎧
+                                                    </button>
+
+                                                    <!-- Play Immediately -->
+                                                    <button class="studio-mini-action-btn play"
+                                                            @onclick="@(() => PlayTrackDirectly(track))"
+                                                            title="Play live on air now">
+                                                        ▶
+                                                    </button>
+
+                                                    <!-- Edit Tags -->
+                                                    <button class="studio-mini-action-btn edit"
+                                                            @onclick="@(() => OpenMetadataEditor(track))"
+                                                            title="Edit Title, Artist, and Album">
+                                                        ✏️
+                                                    </button>
+
+                                                    <!-- Remove or Enqueue Track -->
+                                                    @if (_libraryViewMode == "SUBFOLDERS") {
+                                                        <button class="studio-mini-action-btn"
+                                                                @onclick="@(() => EnqueueSingleTrack(track))"
+                                                                title="Add track to broadcast channel queue">
+                                                            +
+                                                        </button>
+                                                    } else {
+                                                        <button class="studio-mini-action-btn remove"
+                                                                @onclick="@(() => RemoveSingleTrack(track))"
+                                                                title="Remove track from playlist">
+                                                            ✕
+                                                        </button>
+                                                    }
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+
+                    <!-- Pagination Controls -->
+                    @if (TotalPages > 1) {
+                        <div class="studio-pagination-strip">
+                            <div class="studio-pagination-info">
+                                Showing @(((CurrentPage - 1) * PageSize) + 1)–@(Math.Min(CurrentPage * PageSize, TotalDisplayedTracksCount)) of @TotalDisplayedTracksCount.ToString("N0") tracks
+                            </div>
+                            <div class="studio-page-size-wrap">
+                                <span class="studio-page-size-label">Per Page:</span>
+                                <select class="studio-page-size-select" value="@PageSize" @onchange="OnPageSizeChanged">
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                    <option value="250">250</option>
+                                    <option value="500">500</option>
+                                    <option value="1000">1,000</option>
+                                </select>
+                            </div>
+                            <div class="studio-pagination-btns">
+                                <button class="studio-page-btn" disabled="@(CurrentPage <= 1)" @onclick="@(() => SetPage(1))">« First</button>
+                                <button class="studio-page-btn" disabled="@(CurrentPage <= 1)" @onclick="@(() => SetPage(CurrentPage - 1))">‹ Prev</button>
+                                <span class="studio-page-indicator">Page @CurrentPage of @TotalPages</span>
+                                <button class="studio-page-btn" disabled="@(CurrentPage >= TotalPages)" @onclick="@(() => SetPage(CurrentPage + 1))">Next ›</button>
+                                <button class="studio-page-btn" disabled="@(CurrentPage >= TotalPages)" @onclick="@(() => SetPage(TotalPages))">Last »</button>
+                            </div>
+                        </div>
+                    }
+
+                </div>
+            </div>
+
+            <!-- 4. Refined Hardware Headphone Audition Deck (Bottom Bar) -->
+            <div class="studio-audition-deck">
+                <div class="studio-deck-track-info">
+                    @if (CurrentAuditionTrack != null && CurrentAuditionTrack.HasCoverArt && !string.IsNullOrEmpty(CurrentAuditionTrack.CoverArtBase64)) {
+                        <img src="@CurrentAuditionTrack.CoverArtBase64" style="width: 42px; height: 42px; border-radius: 6px; object-fit: cover; margin-right: 12px; border: 1px solid rgba(255,255,255,0.2); flex-shrink: 0;" alt="Cover" />
+                    } else {
+                        <div class="studio-deck-headphone-icon @(_isAuditionPlaying ? "playing" : "")">
+                            🎧
+                        </div>
+                    }
+                    @if (CurrentAuditionTrack != null) {
+                        <div class="studio-deck-meta">
+                            <div class="studio-deck-title" title="@CurrentAuditionTrack.Title">@CurrentAuditionTrack.Title</div>
+                            <div class="studio-deck-artist" title="@CurrentAuditionTrack.Artist">
+                                @CurrentAuditionTrack.Artist
+                                <span class="studio-deck-badge">Private Cue Output</span>
+                            </div>
+                        </div>
+                    } else {
+                        <div class="studio-deck-meta">
+                            <div class="studio-deck-title idle">No Track in Cue</div>
+                            <div class="studio-deck-artist idle">Click the 🎧 Cue icon on any song to audition offline without broadcasting</div>
+                        </div>
+                    }
+                </div>
+
+                <!-- Deck Transport & Scrubber -->
+                <div class="studio-deck-transport">
+                    <div class="studio-deck-transport-controls">
+                        <button class="studio-deck-btn" disabled="@(CurrentAuditionTrack == null)" @onclick="RewindAudition" title="Rewind 5s">⏪</button>
+                        <button class="studio-deck-btn play-pause @(_isAuditionPlaying ? "active" : "")" disabled="@(CurrentAuditionTrack == null)" @onclick="ToggleAuditionPlayPause" title="@(_isAuditionPlaying ? "Pause Cue" : "Play Cue")">
+                            @(_isAuditionPlaying ? "⏸" : "▶")
+                        </button>
+                        <button class="studio-deck-btn" disabled="@(CurrentAuditionTrack == null)" @onclick="StopAudition" title="Stop Cue">⏹</button>
+                        <button class="studio-deck-btn" disabled="@(CurrentAuditionTrack == null)" @onclick="ForwardAudition" title="Forward 5s">⏩</button>
+                    </div>
+
+                    <div class="studio-deck-scrubber-wrap">
+                        <span class="studio-deck-time">@_auditionPosition.ToString(@"mm\:ss")</span>
+                        <input type="range" class="studio-deck-scrubber" min="0" max="@(_auditionDuration.TotalSeconds > 0 ? _auditionDuration.TotalSeconds : 1)"
+                               value="@_auditionPosition.TotalSeconds"
+                               @oninput="OnAuditionSeek"
+                               disabled="@(CurrentAuditionTrack == null)" />
+                        <span class="studio-deck-time">@_auditionDuration.ToString(@"mm\:ss")</span>
+                    </div>
+                </div>
+
+                <!-- Deck Volume & Actions -->
+                <div class="studio-deck-volume-wrap">
+                    <span class="studio-deck-vol-icon">🔊</span>
+                    <input type="range" class="studio-deck-vol-slider" min="0" max="1" step="0.05"
+                           value="@_auditionVolume" @oninput="OnAuditionVolumeChanged" />
+                    <span class="studio-deck-vol-text">@((int)(_auditionVolume * 100))%</span>
+
+                    @if (CurrentAuditionTrack != null) {
+                        <button class="studio-action-btn primary small" @onclick="@(() => PlayTrackDirectly(CurrentAuditionTrack))" title="Send this auditioned track directly to On-Air broadcast">
+                            Send to On-Air ▶
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <!-- Sub-Modal: Quick Metadata Editor -->
+            @if (_editingTrack != null) {
+                <div class="studio-submodal-backdrop" @onclick="@(() => _editingTrack = null)">
+                    <div class="studio-submodal" @onclick:stopPropagation="true">
+                        <div class="studio-submodal-header">
+                            <h4 class="studio-submodal-title">✏️ Edit Track Metadata</h4>
+                            <button class="studio-close-btn" @onclick="@(() => _editingTrack = null)">✕</button>
+                        </div>
+                        <div class="studio-submodal-body">
+                            <div class="studio-input-group">
+                                <label>Song Title:</label>
+                                <input class="studio-input" @bind="_editTitle" placeholder="Track Title" />
+                            </div>
+                            <div class="studio-input-group">
+                                <label>Artist Name:</label>
+                                <input class="studio-input" @bind="_editArtist" placeholder="Artist Name" />
+                            </div>
+                            <div class="studio-input-group">
+                                <label>Album / Release:</label>
+                                <input class="studio-input" @bind="_editAlbum" placeholder="Album Name" />
+                            </div>
+                            <div class="studio-file-meta-note">
+                                <strong>File:</strong> @_editingTrack.FilePath
+                            </div>
+                        </div>
+                        <div class="studio-submodal-footer">
+                            <button class="studio-action-btn secondary" @onclick="@(() => _editingTrack = null)">Cancel</button>
+                            <button class="studio-action-btn primary" @onclick="SaveMetadataEdit">Save Changes</button>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <!-- Sub-Modal: Station Jingle / Sweeper Inserter -->
+            @if (_showJingleDialog) {
+                <div class="studio-submodal-backdrop" @onclick="@(() => _showJingleDialog = false)">
+                    <div class="studio-submodal" @onclick:stopPropagation="true">
+                        <div class="studio-submodal-header">
+                            <h4 class="studio-submodal-title">📢 Station Jingle &amp; Sweeper Inserter</h4>
+                            <button class="studio-close-btn" @onclick="@(() => _showJingleDialog = false)">✕</button>
+                        </div>
+                        <div class="studio-submodal-body">
+                            <p class="studio-submodal-desc">
+                                Automatically space a station ID, promotional sweeper, or voice drop evenly throughout your broadcast playlist.
+                            </p>
+                            <div class="studio-input-group">
+                                <label>Jingle Audio File:</label>
+                                <div style="display: flex; gap: 8px;">
+                                    <input class="studio-input" style="flex: 1;" @bind="_jingleFilePath" placeholder="Select audio file..." readonly />
+                                    <button class="studio-action-btn secondary small" @onclick="BrowseJingleFile">Browse...</button>
+                                </div>
+                            </div>
+                            <div class="studio-input-group">
+                                <label>Insert Frequency:</label>
+                                <div style="display: flex; align-items: center; gap: 10px;">
+                                    <span>Every</span>
+                                    <input type="number" class="studio-input" style="width: 80px;" min="1" max="20" @bind="_jingleInterval" />
+                                    <span>songs</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="studio-submodal-footer">
+                            <button class="studio-action-btn secondary" @onclick="@(() => _showJingleDialog = false)">Cancel</button>
+                            <button class="studio-action-btn primary" disabled="@(string.IsNullOrEmpty(_jingleFilePath))" @onclick="ApplyJingleInsertion">Insert Jingles</button>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <!-- Sub-Modal: Crossfade & Transitions Dialog -->
+            @if (_showCrossfadeDialog) {
+                <div class="studio-submodal-backdrop" @onclick="@(() => _showCrossfadeDialog = false)">
+                    <div class="studio-submodal" @onclick:stopPropagation="true">
+                        <div class="studio-submodal-header">
+                            <h4 class="studio-submodal-title">⚡ Crossfade &amp; Audio Transition Curves</h4>
+                            <button class="studio-close-btn" @onclick="@(() => _showCrossfadeDialog = false)">✕</button>
+                        </div>
+                        <div class="studio-submodal-body">
+                            <p class="studio-submodal-desc">
+                                Configure real-time crossfading when songs naturally transition near the end, and adjust fade-in / fade-out curves for on-air track changes.
+                            </p>
+                            
+                            <div class="studio-input-group">
+                                <label style="display: flex; align-items: center; justify-content: space-between;">
+                                    <span>Automatic Track Crossfade:</span>
+                                    <button class="studio-action-btn small @(CurrentPlayer.EnableCrossfade ? "primary" : "secondary")"
+                                            @onclick="@(() => CurrentPlayer.EnableCrossfade = !CurrentPlayer.EnableCrossfade)">
+                                        @(CurrentPlayer.EnableCrossfade ? "ENABLED" : "DISABLED")
+                                    </button>
+                                </label>
+                                <div style="display: flex; align-items: center; gap: 10px; margin-top: 6px;">
+                                    <span style="font-size: 11px; color: #8e95a5;">Duration:</span>
+                                    <input type="range" min="1.0" max="10.0" step="0.5"
+                                           disabled="@(!CurrentPlayer.EnableCrossfade)"
+                                           value="@CurrentPlayer.CrossfadeDurationSeconds"
+                                           @oninput="@((ChangeEventArgs e) => { if (float.TryParse(e.Value?.ToString(), out var v)) CurrentPlayer.CrossfadeDurationSeconds = v; })"
+                                           style="flex: 1; accent-color: #00d2ff; height: 4px; cursor: pointer;" />
+                                    <span style="font-family: monospace; font-size: 12px; font-weight: 700; color: #00d2ff; min-width: 38px; text-align: right;">@(CurrentPlayer.CrossfadeDurationSeconds.ToString("0.0"))s</span>
+                                </div>
+                            </div>
+
+                            <div class="studio-input-group" style="margin-top: 16px;">
+                                <label style="display: flex; align-items: center; justify-content: space-between;">
+                                    <span>Fade In / Fade Out Curves:</span>
+                                    <button class="studio-action-btn small @(CurrentPlayer.EnableFadeInOut ? "primary" : "secondary")"
+                                            @onclick="@(() => CurrentPlayer.EnableFadeInOut = !CurrentPlayer.EnableFadeInOut)">
+                                        @(CurrentPlayer.EnableFadeInOut ? "ENABLED" : "DISABLED")
+                                    </button>
+                                </label>
+                                <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 6px;">
+                                    <div style="display: flex; align-items: center; gap: 10px;">
+                                        <span style="font-size: 11px; color: #8e95a5; width: 60px;">Fade In:</span>
+                                        <input type="range" min="0.5" max="5.0" step="0.5"
+                                               disabled="@(!CurrentPlayer.EnableFadeInOut)"
+                                               value="@CurrentPlayer.FadeInDurationSeconds"
+                                               @oninput="@((ChangeEventArgs e) => { if (float.TryParse(e.Value?.ToString(), out var v)) CurrentPlayer.FadeInDurationSeconds = v; })"
+                                               style="flex: 1; accent-color: #10b981; height: 4px; cursor: pointer;" />
+                                        <span style="font-family: monospace; font-size: 12px; font-weight: 700; color: #10b981; min-width: 38px; text-align: right;">@(CurrentPlayer.FadeInDurationSeconds.ToString("0.0"))s</span>
+                                    </div>
+                                    <div style="display: flex; align-items: center; gap: 10px;">
+                                        <span style="font-size: 11px; color: #8e95a5; width: 60px;">Fade Out:</span>
+                                        <input type="range" min="0.5" max="5.0" step="0.5"
+                                               disabled="@(!CurrentPlayer.EnableFadeInOut)"
+                                               value="@CurrentPlayer.FadeOutDurationSeconds"
+                                               @oninput="@((ChangeEventArgs e) => { if (float.TryParse(e.Value?.ToString(), out var v)) CurrentPlayer.FadeOutDurationSeconds = v; })"
+                                               style="flex: 1; accent-color: #f59e0b; height: 4px; cursor: pointer;" />
+                                        <span style="font-family: monospace; font-size: 12px; font-weight: 700; color: #f59e0b; min-width: 38px; text-align: right;">@(CurrentPlayer.FadeOutDurationSeconds.ToString("0.0"))s</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="studio-submodal-footer">
+                            <button class="studio-action-btn primary" @onclick="@(() => _showCrossfadeDialog = false)">Done</button>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <!-- Sub-Modal: Target Show Duration Dialog -->
+            @if (_showTargetTimeDialog) {
+                <div class="studio-submodal-backdrop" @onclick="@(() => _showTargetTimeDialog = false)">
+                    <div class="studio-submodal" @onclick:stopPropagation="true">
+                        <div class="studio-submodal-header">
+                            <h4 class="studio-submodal-title">⏱️ Planned Show Target Duration</h4>
+                            <button class="studio-close-btn" @onclick="@(() => _showTargetTimeDialog = false)">✕</button>
+                        </div>
+                        <div class="studio-submodal-body">
+                            <p class="studio-submodal-desc">
+                                Set your planned broadcast time block to monitor whether your current playlist is over or under time.
+                            </p>
+                            <div class="studio-input-group">
+                                <label>Target Duration (Minutes):</label>
+                                <input type="number" class="studio-input" min="5" max="720" step="5" @bind="_targetMinutesInput" />
+                            </div>
+                            <div class="studio-quick-target-chips">
+                                <button class="studio-target-chip" @onclick="@(() => _targetMinutesInput = 30)">30m</button>
+                                <button class="studio-target-chip" @onclick="@(() => _targetMinutesInput = 60)">1 Hour</button>
+                                <button class="studio-target-chip" @onclick="@(() => _targetMinutesInput = 90)">1.5 Hours</button>
+                                <button class="studio-target-chip" @onclick="@(() => _targetMinutesInput = 120)">2 Hours</button>
+                                <button class="studio-target-chip" @onclick="@(() => _targetMinutesInput = 180)">3 Hours</button>
+                            </div>
+                        </div>
+                        <div class="studio-submodal-footer">
+                            <button class="studio-action-btn secondary" @onclick="ClearTargetDuration">Clear Target</button>
+                            <button class="studio-action-btn primary" @onclick="SaveTargetDuration">Set Target</button>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <!-- Sub-Modal: Rename Playlist Dialog -->
+            @if (!string.IsNullOrEmpty(_renamingPlaylistOriginal)) {
+                <div class="studio-submodal-backdrop" @onclick="@(() => _renamingPlaylistOriginal = null)">
+                    <div class="studio-submodal" @onclick:stopPropagation="true">
+                        <div class="studio-submodal-header">
+                            <h4 class="studio-submodal-title">✏️ Rename Saved Playlist</h4>
+                            <button class="studio-close-btn" @onclick="@(() => _renamingPlaylistOriginal = null)">✕</button>
+                        </div>
+                        <div class="studio-submodal-body">
+                            <div class="studio-input-group">
+                                <label>New Playlist Name:</label>
+                                <input class="studio-input" @bind="_renamingPlaylistNewName" placeholder="Playlist Name" />
+                            </div>
+                        </div>
+                        <div class="studio-submodal-footer">
+                            <button class="studio-action-btn secondary" @onclick="@(() => _renamingPlaylistOriginal = null)">Cancel</button>
+                            <button class="studio-action-btn primary" @onclick="ConfirmRenamePlaylist">Rename</button>
+                        </div>
+                    </div>
+                </div>
+            }
+
+        </div>
+    </div>
+}
+
+<style>
+    /* ==========================================================================
+       Gasp Studio Modal - Ultra-Modern Broadcast Console Design System
+       ========================================================================== */
+
+    .studio-backdrop-maximized {
+        padding: 0 !important;
+    }
+
+    .studio-modal {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        padding: 0 !important;
+        overflow: hidden !important;
+        background: #12141a;
+        background: linear-gradient(180deg, #181b24 0%, #111318 100%);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+        color: #f1f5f9;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        transition: width 0.18s cubic-bezier(0.16, 1, 0.3, 1), height 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-radius 0.18s ease;
+        contain: layout;
+    }
+
+    .studio-modal.size-standard {
+        width: 1180px;
+        height: 760px;
+        max-width: calc(100vw - 32px);
+        max-height: calc(100vh - 32px);
+        border-radius: 14px;
+    }
+
+    .studio-modal.size-large {
+        width: 1560px;
+        height: 900px;
+        max-width: calc(100vw - 20px);
+        max-height: calc(100vh - 20px);
+        border-radius: 14px;
+    }
+
+    .studio-modal.size-fullscreen {
+        width: 100vw !important;
+        max-width: 100vw !important;
+        height: 100vh !important;
+        max-height: 100vh !important;
+        border-radius: 0 !important;
+        border: none !important;
+    }
+
+    /* View Mode Bar & Subfolder Explorer */
+    .studio-view-mode-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 16px;
+        background: rgba(0, 0, 0, 0.22);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    .studio-view-mode-pills {
+        display: flex;
+        background: rgba(0, 0, 0, 0.35);
+        padding: 2px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        gap: 2px;
+    }
+    .studio-view-mode-btn {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: transparent;
+        border: none;
+        color: #94a3b8;
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+    .studio-view-mode-btn.active {
+        background: #00d2ff;
+        color: #0b0f19;
+        font-weight: 700;
+        box-shadow: 0 2px 8px rgba(0, 210, 255, 0.3);
+    }
+    .studio-pill-badge {
+        font-size: 10px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        color: inherit;
+    }
+    .studio-view-mode-btn.active .studio-pill-badge {
+        background: rgba(11, 15, 25, 0.25);
+    }
+    .studio-subfolder-filter-indicator {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 11px;
+    }
+    .studio-subfolder-tag {
+        color: #00d2ff;
+        font-weight: 600;
+        max-width: 320px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .studio-subfolder-hint {
+        color: #64748b;
+        font-style: italic;
+    }
+    .studio-folder-card-wrap {
+        display: flex;
+        flex-direction: column;
+        margin-bottom: 6px;
+    }
+    .studio-subfolder-tree {
+        margin: 4px 0 8px 16px;
+        padding-left: 8px;
+        border-left: 2px solid rgba(0, 210, 255, 0.2);
+    }
+    .studio-subfolder-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+    .studio-subfolder-item-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 11px;
+        color: #cbd5e1;
+        transition: background 0.12s ease;
+    }
+    .studio-subfolder-item-row:hover {
+        background: rgba(255, 255, 255, 0.06);
+        color: #00d2ff;
+    }
+    .studio-subfolder-item.active > .studio-subfolder-item-row {
+        background: rgba(0, 210, 255, 0.15);
+        color: #00d2ff;
+        font-weight: 600;
+    }
+    .studio-subfolder-nested {
+        margin-left: 12px;
+        padding-left: 6px;
+        border-left: 1px dashed rgba(255, 255, 255, 0.1);
+    }
+    .studio-subfolder-count {
+        color: #64748b;
+        font-size: 10px;
+        margin-left: auto;
+    }
+    .studio-subfolder-empty {
+        font-size: 11px;
+        color: #64748b;
+        padding: 4px 8px;
+    }
+    .studio-folder-card.active {
+        border-color: rgba(0, 210, 255, 0.5);
+        background: rgba(0, 210, 255, 0.08);
+    }
+
+    /* Size Segmented Pill Control */
+    .studio-size-segmented-pill {
+        display: flex;
+        align-items: center;
+        background: rgba(0, 0, 0, 0.35);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 8px;
+        padding: 2px;
+        gap: 2px;
+    }
+
+    .studio-size-pill-btn {
+        padding: 4px 10px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #8e95a5;
+        background: transparent;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        line-height: 1.2;
+        user-select: none;
+        white-space: nowrap;
+    }
+
+    .studio-size-pill-btn:hover {
+        color: #ffffff;
+        background: rgba(255, 255, 255, 0.06);
+    }
+
+    .studio-size-pill-btn.active {
+        background: #00d2ff;
+        color: #0b101b;
+        font-weight: 700;
+        box-shadow: 0 0 10px rgba(0, 210, 255, 0.35);
+    }
+
+    /* Light Theme Overrides for Segmented Pill */
+    .studio-modal.theme-light .studio-size-segmented-pill {
+        background: #f1f5f9;
+        border-color: #cbd5e1;
+    }
+
+    .studio-modal.theme-light .studio-size-pill-btn {
+        color: #64748b;
+    }
+
+    .studio-modal.theme-light .studio-size-pill-btn:hover {
+        color: #0f172a;
+        background: rgba(0, 0, 0, 0.05);
+    }
+
+    .studio-modal.theme-light .studio-size-pill-btn.active {
+        background: #0284c7;
+        color: #ffffff;
+        box-shadow: 0 2px 8px rgba(2, 132, 199, 0.3);
+    }
+
+    .studio-page-size-wrap {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .studio-page-size-label {
+        font-size: 10px;
+        color: #727988;
+        font-weight: 600;
+        text-transform: uppercase;
+    }
+    .studio-page-size-select {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 4px;
+        color: #cbd5e1;
+        font-size: 10px;
+        padding: 2px 5px;
+        outline: none;
+        cursor: pointer;
+    }
+    .studio-page-size-select option {
+        background: #181b24;
+        color: #f1f5f9;
+    }
+    .studio-modal.theme-light .studio-page-size-select {
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+    }
+    .studio-modal.theme-light .studio-page-size-select option {
+        background: #ffffff !important;
+        color: #0f172a !important;
+    }
+
+    /* 1. Header */
+    .studio-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 20px;
+        background: #141720;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        flex-shrink: 0;
+        gap: 16px;
+    }
+    .studio-header-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+    .studio-logo-icon {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, rgba(0, 210, 255, 0.2), rgba(0, 210, 255, 0.05));
+        border: 1px solid rgba(0, 210, 255, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #00d2ff;
+        box-shadow: 0 0 14px rgba(0, 210, 255, 0.15);
+    }
+    .studio-header-title-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .studio-title {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: -0.2px;
+        color: #ffffff;
+    }
+    .studio-badge-pro {
+        font-size: 10px;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 4px;
+        background: rgba(0, 210, 255, 0.12);
+        border: 1px solid rgba(0, 210, 255, 0.3);
+        color: #00d2ff;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+    .studio-onair-live-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 8px;
+        border-radius: 12px;
+        background: rgba(239, 68, 68, 0.15);
+        border: 1px solid rgba(239, 68, 68, 0.4);
+        color: #ef4444;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+    }
+    .studio-onair-live-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #ef4444;
+        box-shadow: 0 0 8px #ef4444;
+        animation: studioPulse 1.8s infinite;
+    }
+    @@keyframes studioPulse {
+        0%, 100% { opacity: 0.8; transform: scale(1); }
+        50% { opacity: 1; transform: scale(1.2); }
+    }
+    .studio-subtitle {
+        margin: 2px 0 0 0;
+        font-size: 11px;
+        color: #8e95a5;
+    }
+
+    .studio-header-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .studio-channel-pill {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .studio-channel-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: #8e95a5;
+    }
+    .studio-channel-select {
+        background: transparent;
+        border: none;
+        color: #00d2ff;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        outline: none;
+    }
+    .studio-channel-select option {
+        background: #181b24;
+        color: #f1f5f9;
+    }
+
+    .studio-mic-hud {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        padding: 2px 4px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        transition: all 0.2s ease;
+    }
+    .studio-mic-hud.live {
+        background: rgba(239, 68, 68, 0.15);
+        border-color: rgba(239, 68, 68, 0.4);
+        box-shadow: 0 0 12px rgba(239, 68, 68, 0.25);
+    }
+    .studio-mic-btn {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        border: none;
+        background: #1e2533;
+        color: #94a3b8;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+    .studio-mic-btn:hover {
+        background: #2a3449;
+        color: #f1f5f9;
+    }
+    .studio-mic-btn.live {
+        background: #ef4444;
+        color: #ffffff;
+    }
+    .studio-mic-pulse {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #64748b;
+        display: inline-block;
+    }
+    .studio-mic-pulse.pulsing {
+        background: #ffffff;
+        box-shadow: 0 0 8px #ffffff;
+        animation: pulse-dot 1s infinite alternate;
+    }
+    .studio-mic-sub-btn {
+        padding: 4px 8px;
+        border-radius: 6px;
+        border: none;
+        background: transparent;
+        color: #64748b;
+        font-size: 11px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+    .studio-mic-sub-btn:hover {
+        color: #00d2ff;
+        background: rgba(0, 210, 255, 0.1);
+    }
+    .studio-mic-sub-btn.active {
+        color: #10b981;
+        background: rgba(16, 185, 129, 0.15);
+    }
+    .studio-crossfade-popover {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        z-index: 100;
+        width: 290px;
+        background: #141720;
+        border: 1px solid #232c3d;
+        border-radius: 8px;
+        padding: 10px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+    }
+
+    .studio-show-clock-pill {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        background: rgba(0, 210, 255, 0.06);
+        border: 1px solid rgba(0, 210, 255, 0.2);
+        color: #00d2ff;
+        font-size: 11px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+    .studio-show-clock-pill:hover {
+        background: rgba(0, 210, 255, 0.12);
+        border-color: rgba(0, 210, 255, 0.35);
+    }
+    .studio-clock-time {
+        font-weight: 700;
+        font-family: monospace;
+    }
+    .studio-clock-count {
+        color: #8e95a5;
+        font-size: 10px;
+    }
+    .studio-clock-target {
+        font-size: 10px;
+        padding: 1px 4px;
+        border-radius: 3px;
+        font-weight: 600;
+    }
+    .studio-clock-target.over {
+        background: rgba(239, 68, 68, 0.2);
+        color: #ef4444;
+    }
+    .studio-clock-target.under {
+        background: rgba(234, 179, 8, 0.2);
+        color: #eab308;
+    }
+
+    .studio-action-btn {
+        padding: 6px 12px;
+        font-size: 11px;
+        font-weight: 600;
+        border-radius: 6px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        transition: all 0.15s ease;
+        border: 1px solid transparent;
+    }
+    .studio-action-btn.primary {
+        background: #00d2ff;
+        color: #0b101b;
+        font-weight: 700;
+    }
+    .studio-action-btn.primary:hover {
+        background: #2fe0ff;
+        box-shadow: 0 0 12px rgba(0, 210, 255, 0.4);
+    }
+    .studio-action-btn.secondary {
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: #cbd5e1;
+    }
+    .studio-action-btn.secondary:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #ffffff;
+    }
+    .studio-action-btn.small {
+        padding: 4px 8px;
+        font-size: 10px;
+    }
+    .studio-close-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.04);
+        color: #8e95a5;
+        cursor: pointer;
+        font-size: 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 0.15s ease;
+    }
+    .studio-close-btn:hover {
+        background: rgba(239, 68, 68, 0.15);
+        color: #ef4444;
+        border-color: rgba(239, 68, 68, 0.3);
+    }
+
+    /* Scan Banner */
+    .studio-scan-banner {
+        background: rgba(0, 210, 255, 0.1);
+        border-bottom: 1px solid rgba(0, 210, 255, 0.25);
+        padding: 6px 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11px;
+        flex-shrink: 0;
+    }
+    .studio-scan-info {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        overflow: hidden;
+        min-width: 0;
+        flex: 1;
+    }
+    .studio-scan-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #00d2ff;
+        box-shadow: 0 0 6px #00d2ff;
+        animation: studioPulse 1.2s infinite;
+    }
+    .studio-scan-label {
+        color: #00d2ff;
+        font-weight: 700;
+    }
+    .studio-scan-file {
+        color: #ffffff;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .studio-scan-counter {
+        color: #8e95a5;
+        font-family: monospace;
+    }
+    .studio-scan-cancel-btn {
+        background: transparent;
+        border: 1px solid rgba(239, 68, 68, 0.35);
+        color: #ef4444;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-size: 10px;
+        cursor: pointer;
+    }
+
+    /* 2. Command Strip */
+    .studio-tools-command-bar {
+        background: #141720;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        padding: 6px 16px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-shrink: 0;
+        overflow-x: auto;
+    }
+    .studio-tools-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .studio-tools-group-label {
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #5f6675;
+        margin-right: 2px;
+    }
+    .studio-tool-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.07);
+        color: #cbd5e1;
+        padding: 4px 9px;
+        border-radius: 5px;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        white-space: nowrap;
+    }
+    .studio-tool-btn:hover {
+        background: rgba(0, 210, 255, 0.08);
+        border-color: rgba(0, 210, 255, 0.3);
+        color: #00d2ff;
+    }
+    .studio-tools-separator {
+        width: 1px;
+        height: 18px;
+        background: rgba(255, 255, 255, 0.08);
+    }
+    .studio-tool-toast {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(0, 210, 255, 0.15);
+        border: 1px solid rgba(0, 210, 255, 0.3);
+        color: #00d2ff;
+        padding: 3px 10px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 500;
+    }
+    .studio-tool-toast-close {
+        background: transparent;
+        border: none;
+        color: #00d2ff;
+        cursor: pointer;
+        font-size: 11px;
+        padding: 0;
+    }
+
+    /* 3. Workspace Layout */
+    .studio-workspace {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    /* Sidebar */
+    .studio-sidebar {
+        width: 320px;
+        min-width: 320px;
+        max-width: 320px;
+        background: #101217;
+        border-right: 1px solid rgba(255, 255, 255, 0.06);
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+        contain: layout paint;
+    }
+    .studio-sidebar-section {
+        padding: 12px 14px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .studio-sidebar-section.flex-grow {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 160px;
+    }
+    .studio-section-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+    }
+    .studio-section-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+    .studio-section-title {
+        color: #8e95a5;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+    .studio-section-count {
+        color: #5f6675;
+        font-size: 10px;
+    }
+    .studio-section-subtitle {
+        color: #5f6675;
+        font-size: 10px;
+    }
+    .studio-folder-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .studio-checkbox-label {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 10px;
+        color: #8e95a5;
+        cursor: pointer;
+    }
+    .studio-checkbox-label input {
+        accent-color: #00d2ff;
+        width: 12px;
+        height: 12px;
+    }
+    .studio-mini-btn {
+        padding: 2px 7px;
+        font-size: 10px;
+        font-weight: 600;
+        border-radius: 4px;
+        border: none;
+        cursor: pointer;
+    }
+    .studio-mini-btn.primary {
+        background: #00d2ff;
+        color: #0b101b;
+    }
+
+    .studio-empty-folders-box, .studio-empty-playlists-box {
+        padding: 14px;
+        text-align: center;
+        font-size: 11px;
+        border-radius: 8px;
+        border: 1px dashed rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.02);
+        color: #727988;
+        margin: 4px 0;
+    }
+    .studio-empty-folders-icon {
+        font-size: 22px;
+        margin-bottom: 4px;
+    }
+    .studio-empty-folders-title {
+        font-weight: 600;
+        color: #cbd5e1;
+        margin-bottom: 2px;
+    }
+    .studio-empty-folders-desc {
+        margin: 0 0 10px 0;
+        font-size: 10px;
+        line-height: 1.4;
+    }
+
+    .studio-folder-cards-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-height: 240px;
+        overflow-y: auto;
+    }
+    .studio-folder-card {
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        border-radius: 7px;
+        padding: 7px 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        transition: all 0.15s ease;
+    }
+    .studio-folder-card:hover {
+        background: rgba(255, 255, 255, 0.05);
+        border-color: rgba(0, 210, 255, 0.3);
+    }
+    .studio-folder-card-main {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        overflow: hidden;
+        min-width: 0;
+    }
+    .studio-folder-icon {
+        font-size: 14px;
+    }
+    .studio-folder-text-wrap {
+        overflow: hidden;
+        flex: 1;
+    }
+    .studio-folder-name {
+        font-size: 11px;
+        font-weight: 600;
+        color: #f1f5f9;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .studio-folder-path {
+        font-size: 9px;
+        color: #727988;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .studio-folder-card-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-top: 1px solid rgba(255, 255, 255, 0.04);
+        padding-top: 5px;
+    }
+    .studio-folder-scan-btn {
+        background: rgba(0, 210, 255, 0.12);
+        border: 1px solid rgba(0, 210, 255, 0.3);
+        color: #00d2ff;
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 9px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .studio-folder-scan-btn:hover {
+        background: #00d2ff;
+        color: #0b101b;
+    }
+    .studio-folder-subactions {
+        display: flex;
+        gap: 4px;
+    }
+    .studio-mini-icon-btn {
+        background: transparent;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 4px;
+        padding: 2px 5px;
+        font-size: 9px;
+        cursor: pointer;
+        color: #8e95a5;
+    }
+    .studio-mini-icon-btn:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #ffffff;
+    }
+    .studio-mini-icon-btn.danger:hover {
+        background: rgba(239, 68, 68, 0.15);
+        color: #ef4444;
+        border-color: rgba(239, 68, 68, 0.3);
+    }
+
+    /* Playlists */
+    .studio-playlists-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        overflow-y: auto;
+        max-height: 180px;
+    }
+    .studio-playlist-card {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 5px 8px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.05);
+        border-radius: 6px;
+        font-size: 11px;
+        transition: all 0.15s ease;
+    }
+    .studio-playlist-card:hover {
+        background: rgba(255, 255, 255, 0.06);
+        border-color: rgba(255, 255, 255, 0.1);
+    }
+    .studio-playlist-main {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        overflow: hidden;
+        min-width: 0;
+        flex: 1;
+    }
+    .studio-playlist-icon {
+        font-size: 12px;
+    }
+    .studio-playlist-name {
+        color: #cbd5e1;
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .studio-playlist-actions {
+        display: flex;
+        gap: 3px;
+    }
+    .studio-pl-btn {
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.04);
+        color: #cbd5e1;
+        font-size: 9px;
+        padding: 2px 5px;
+        border-radius: 3px;
+        cursor: pointer;
+    }
+    .studio-pl-btn.load {
+        color: #00d2ff;
+        border-color: rgba(0, 210, 255, 0.3);
+    }
+    .studio-pl-btn.merge {
+        color: #10b981;
+        border-color: rgba(16, 185, 129, 0.3);
+    }
+    .studio-pl-btn.danger:hover {
+        color: #ef4444;
+        border-color: rgba(239, 68, 68, 0.3);
+    }
+    .studio-pl-btn:hover {
+        background: rgba(255, 255, 255, 0.1);
+    }
+
+    /* Stations */
+    .studio-station-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-top: 6px;
+    }
+    .studio-station-chip {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 5px 8px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        cursor: pointer;
+        font-size: 11px;
+    }
+    .studio-station-chip:hover {
+        background: rgba(255, 255, 255, 0.04);
+    }
+    .studio-station-chip.active {
+        background: rgba(0, 210, 255, 0.1);
+        border-color: rgba(0, 210, 255, 0.3);
+    }
+    .studio-station-chip-left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .studio-station-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #5f6675;
+    }
+    .studio-station-dot.live {
+        background: #ef4444;
+        box-shadow: 0 0 6px #ef4444;
+    }
+    .studio-station-name {
+        color: #cbd5e1;
+        font-weight: 500;
+    }
+    .studio-station-count {
+        color: #5f6675;
+        font-size: 10px;
+    }
+
+    /* Main Area */
+    .studio-main-area {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        background: #141720;
+        min-width: 0;
+        overflow: hidden;
+    }
+    .studio-filter-strip {
+        padding: 8px 16px;
+        background: #12141c;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    .studio-search-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 6px;
+        padding: 4px 10px;
+        flex: 1;
+        min-width: 220px;
+        max-width: 380px;
+        color: #8e95a5;
+    }
+    .studio-search-input {
+        background: transparent;
+        border: none;
+        outline: none;
+        color: #ffffff;
+        font-size: 11px;
+        width: 100%;
+    }
+    .studio-search-clear-btn {
+        background: transparent;
+        border: none;
+        color: #8e95a5;
+        cursor: pointer;
+        padding: 0;
+        font-size: 11px;
+    }
+
+    .studio-filter-controls {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .studio-filter-item {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+    }
+    .studio-filter-label {
+        font-size: 10px;
+        font-weight: 600;
+        color: #727988;
+        text-transform: uppercase;
+    }
+    .studio-filter-select {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 5px;
+        color: #cbd5e1;
+        font-size: 11px;
+        padding: 3px 6px;
+        outline: none;
+    }
+    .studio-filter-select option {
+        background: #181b24;
+    }
+    .studio-sort-dir-btn {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #00d2ff;
+        border-radius: 4px;
+        padding: 2px 6px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    /* Batch Strip */
+    .studio-batch-strip {
+        padding: 6px 16px;
+        background: #0f1117;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+    }
+    .studio-batch-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .studio-batch-count {
+        color: #8e95a5;
+        margin-right: 4px;
+    }
+    .studio-batch-count strong {
+        color: #00d2ff;
+    }
+    .studio-batch-btn {
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #cbd5e1;
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 10px;
+        font-weight: 500;
+        cursor: pointer;
+    }
+    .studio-batch-btn.primary {
+        background: #00d2ff;
+        color: #0b101b;
+        font-weight: 700;
+    }
+    .studio-batch-btn.danger {
+        color: #ef4444;
+        border-color: rgba(239, 68, 68, 0.3);
+    }
+    .studio-batch-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .studio-batch-link {
+        background: transparent;
+        border: none;
+        color: #8e95a5;
+        font-size: 10px;
+        cursor: pointer;
+        padding: 0;
+    }
+    .studio-batch-link:hover {
+        color: #00d2ff;
+    }
+    .studio-batch-dot {
+        color: #3e4450;
+        font-size: 8px;
+    }
+
+    /* Table */
+    .studio-table-container {
+        flex: 1;
+        overflow-y: auto;
+        min-height: 0;
+        contain: content;
+    }
+    .studio-table {
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: collapse;
+        font-size: 11px;
+    }
+    .studio-table thead {
+        position: sticky;
+        top: 0;
+        background: #141720;
+        z-index: 10;
+        border-bottom: 2px solid rgba(255, 255, 255, 0.06);
+    }
+    .studio-table th {
+        color: #727988;
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        padding: 8px 10px;
+        text-align: left;
+    }
+    .studio-table th input {
+        accent-color: #00d2ff;
+    }
+    .studio-table tbody tr {
+        border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+        transition: background-color 0.1s ease;
+    }
+    .studio-table tbody tr:hover {
+        background: rgba(255, 255, 255, 0.02);
+    }
+    .studio-table tbody tr.row-on-air {
+        background: rgba(0, 210, 255, 0.08) !important;
+    }
+    .studio-table tbody tr.row-cue {
+        background: rgba(245, 158, 11, 0.08) !important;
+    }
+    .studio-table tbody tr.row-selected {
+        background: rgba(0, 210, 255, 0.04);
+    }
+    .studio-table td {
+        padding: 7px 10px;
+        vertical-align: middle;
+    }
+    .studio-table td input[type="checkbox"] {
+        accent-color: #00d2ff;
+    }
+    .studio-track-num {
+        color: #5f6675;
+        font-family: monospace;
+        font-size: 10px;
+    }
+
+    .studio-status-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+    }
+    .studio-status-badge.onair {
+        background: rgba(0, 210, 255, 0.15);
+        color: #00d2ff;
+        border: 1px solid rgba(0, 210, 255, 0.4);
+    }
+    .studio-status-dot.pulse {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #00d2ff;
+        box-shadow: 0 0 6px #00d2ff;
+        animation: studioPulse 1.2s infinite;
+    }
+    .studio-status-badge.cue {
+        background: rgba(245, 158, 11, 0.15);
+        color: #f59e0b;
+        border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+    .studio-status-badge.missing {
+        background: rgba(239, 68, 68, 0.15);
+        color: #ef4444;
+        border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+    .studio-status-badge.idle {
+        color: #5f6675;
+        font-size: 9px;
+    }
+
+    .studio-track-info-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+    }
+    .studio-track-title-line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .studio-track-title {
+        color: #f1f5f9;
+        font-weight: 600;
+        font-size: 12px;
+    }
+    .studio-cloud-chip {
+        font-size: 9px;
+        background: rgba(0, 210, 255, 0.1);
+        color: #00d2ff;
+        padding: 1px 4px;
+        border-radius: 3px;
+    }
+    .studio-track-artist-line {
+        color: #8e95a5;
+        font-size: 11px;
+    }
+    .studio-track-artist {
+        color: #8e95a5;
+    }
+    .studio-track-album-cell {
+        color: #727988;
+    }
+    .studio-track-album {
+        font-size: 10px;
+    }
+
+    .studio-type-pill {
+        font-size: 9px;
+        font-weight: 700;
+        padding: 2px 5px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #8e95a5;
+        display: inline-block;
+    }
+    .studio-type-pill.flac {
+        background: rgba(16, 185, 129, 0.12);
+        color: #10b981;
+        border-color: rgba(16, 185, 129, 0.3);
+    }
+    .studio-type-pill.wav {
+        background: rgba(0, 210, 255, 0.12);
+        color: #00d2ff;
+        border-color: rgba(0, 210, 255, 0.3);
+    }
+    .studio-type-pill.mp3 {
+        background: rgba(245, 158, 11, 0.12);
+        color: #f59e0b;
+        border-color: rgba(245, 158, 11, 0.3);
+    }
+
+    .studio-track-duration {
+        color: #8e95a5;
+        font-family: monospace;
+        font-weight: 500;
+    }
+
+    .studio-row-actions {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 4px;
+    }
+    .studio-mini-action-btn {
+        width: 24px;
+        height: 24px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #cbd5e1;
+        font-size: 10px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 0.15s ease;
+    }
+    .studio-mini-action-btn:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #ffffff;
+    }
+    .studio-mini-action-btn.cue.active {
+        background: rgba(245, 158, 11, 0.2);
+        border-color: #f59e0b;
+        color: #f59e0b;
+    }
+    .studio-mini-action-btn.play:hover {
+        background: rgba(0, 210, 255, 0.2);
+        border-color: #00d2ff;
+        color: #00d2ff;
+    }
+    .studio-mini-action-btn.remove:hover {
+        background: rgba(239, 68, 68, 0.2);
+        border-color: #ef4444;
+        color: #ef4444;
+    }
+
+    .studio-empty-table-state {
+        padding: 40px 20px;
+        text-align: center;
+    }
+    .studio-empty-table-icon {
+        font-size: 32px;
+        margin-bottom: 8px;
+    }
+    .studio-empty-table-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: #ffffff;
+        margin-bottom: 4px;
+    }
+    .studio-empty-table-desc {
+        font-size: 11px;
+        color: #8e95a5;
+        max-width: 440px;
+        margin: 0 auto 16px auto;
+        line-height: 1.4;
+    }
+    .studio-empty-table-actions {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+    }
+
+    /* Pagination */
+    .studio-pagination-strip {
+        padding: 6px 16px;
+        background: #101218;
+        border-top: 1px solid rgba(255, 255, 255, 0.05);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11px;
+    }
+    .studio-pagination-info {
+        color: #727988;
+    }
+    .studio-pagination-btns {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+    .studio-page-btn {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #cbd5e1;
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 10px;
+        cursor: pointer;
+    }
+    .studio-page-btn:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+    }
+    .studio-page-indicator {
+        color: #8e95a5;
+        padding: 0 6px;
+        font-size: 10px;
+    }
+
+    /* 4. Audition Deck */
+    .studio-audition-deck {
+        background: #0d0f14;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        padding: 8px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-shrink: 0;
+        gap: 16px;
+    }
+    .studio-deck-track-info {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 280px;
+        overflow: hidden;
+    }
+    .studio-deck-headphone-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        background: rgba(245, 158, 11, 0.12);
+        border: 1px solid rgba(245, 158, 11, 0.3);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        color: #f59e0b;
+    }
+    .studio-deck-headphone-icon.playing {
+        box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+        animation: studioPulse 1.4s infinite;
+    }
+    .studio-deck-meta {
+        overflow: hidden;
+    }
+    .studio-deck-title {
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .studio-deck-title.idle {
+        color: #5f6675;
+    }
+    .studio-deck-artist {
+        color: #8e95a5;
+        font-size: 10px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .studio-deck-artist.idle {
+        color: #4b5262;
+    }
+    .studio-deck-badge {
+        font-size: 8px;
+        background: rgba(245, 158, 11, 0.15);
+        color: #f59e0b;
+        padding: 1px 4px;
+        border-radius: 2px;
+        margin-left: 4px;
+    }
+
+    .studio-deck-transport {
+        flex: 1;
+        max-width: 520px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+    }
+    .studio-deck-transport-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .studio-deck-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #cbd5e1;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+    }
+    .studio-deck-btn.play-pause {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: #f59e0b;
+        color: #0b101b;
+        font-weight: 700;
+        border: none;
+    }
+    .studio-deck-btn.play-pause:hover {
+        background: #fbbf24;
+        box-shadow: 0 0 10px rgba(245, 158, 11, 0.4);
+    }
+    .studio-deck-btn:disabled {
+        opacity: 0.3;
+        cursor: not-allowed;
+    }
+
+    .studio-deck-scrubber-wrap {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .studio-deck-time {
+        font-size: 10px;
+        font-family: monospace;
+        color: #727988;
+        width: 34px;
+    }
+    .studio-deck-scrubber {
+        flex: 1;
+        accent-color: #f59e0b;
+        height: 4px;
+        cursor: pointer;
+    }
+
+    .studio-deck-volume-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 240px;
+        justify-content: flex-end;
+        padding-right: 14px;
+    }
+    .studio-deck-vol-icon {
+        font-size: 12px;
+    }
+    .studio-deck-vol-slider {
+        width: 70px;
+        accent-color: #00d2ff;
+        cursor: pointer;
+    }
+    .studio-deck-vol-text {
+        font-size: 10px;
+        font-family: monospace;
+        color: #8e95a5;
+        width: 26px;
+    }
+
+    /* Sub-Modals */
+    .studio-submodal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.65);
+        backdrop-filter: blur(4px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 200;
+    }
+    .studio-submodal {
+        width: 90vw;
+        max-width: 440px;
+        background: #181b24;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 10px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+    .studio-submodal-header {
+        padding: 12px 16px;
+        background: #141720;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .studio-submodal-title {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 700;
+        color: #ffffff;
+    }
+    .studio-submodal-body {
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+    .studio-submodal-desc {
+        font-size: 11px;
+        color: #8e95a5;
+        margin: 0;
+        line-height: 1.4;
+    }
+    .studio-input-group {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+    .studio-input-group label {
+        font-size: 10px;
+        font-weight: 600;
+        color: #8e95a5;
+        text-transform: uppercase;
+    }
+    .studio-input {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 6px;
+        padding: 6px 10px;
+        color: #ffffff;
+        font-size: 12px;
+        outline: none;
+    }
+    .studio-input:focus {
+        border-color: #00d2ff;
+    }
+    .studio-file-meta-note {
+        font-size: 10px;
+        color: #5f6675;
+        word-break: break-all;
+    }
+    .studio-quick-target-chips {
+        display: flex;
+        gap: 6px;
+        margin-top: 4px;
+    }
+    .studio-target-chip {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        color: #cbd5e1;
+        font-size: 10px;
+        padding: 3px 8px;
+        border-radius: 4px;
+        cursor: pointer;
+    }
+    .studio-target-chip:hover {
+        background: rgba(0, 210, 255, 0.15);
+        color: #00d2ff;
+        border-color: rgba(0, 210, 255, 0.3);
+    }
+    .studio-submodal-footer {
+        padding: 10px 16px;
+        background: #12141a;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+    }
+
+    /* ==========================================================================
+       Crisp Light Theme Overrides
+       ========================================================================== */
+    .studio-modal.theme-light {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        color: #0f172a !important;
+        box-shadow: 0 25px 60px rgba(15, 23, 42, 0.2) !important;
+    }
+    .studio-modal.theme-light .studio-header {
+        background: #ffffff !important;
+        border-bottom: 1px solid #e2e8f0 !important;
+    }
+    .studio-modal.theme-light .studio-title { color: #0f172a !important; }
+    .studio-modal.theme-light .studio-subtitle { color: #64748b !important; }
+    .studio-modal.theme-light .studio-channel-pill {
+        background: #f1f5f9 !important;
+        border: 1px solid #cbd5e1 !important;
+    }
+    .studio-modal.theme-light .studio-channel-label { color: #475569 !important; }
+    .studio-modal.theme-light .studio-channel-select { color: #0284c7 !important; }
+    .studio-modal.theme-light .studio-channel-select option {
+        background: #ffffff !important;
+        color: #0f172a !important;
+    }
+    .studio-modal.theme-light .studio-show-clock-pill {
+        background: #f0f9ff !important;
+        border-color: #bae6fd !important;
+        color: #0284c7 !important;
+    }
+    .studio-modal.theme-light .studio-action-btn.secondary {
+        background: #f8fafc !important;
+        border-color: #cbd5e1 !important;
+        color: #334155 !important;
+    }
+    .studio-modal.theme-light .studio-tools-command-bar {
+        background: #f8fafc !important;
+        border-bottom: 1px solid #e2e8f0 !important;
+    }
+    .studio-modal.theme-light .studio-tool-btn {
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+        color: #334155 !important;
+    }
+    .studio-modal.theme-light .studio-sidebar {
+        background: #f8fafc !important;
+        border-right: 1px solid #e2e8f0 !important;
+    }
+    .studio-modal.theme-light .studio-section-title { color: #475569 !important; }
+    .studio-modal.theme-light .studio-folder-card {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+    }
+    .studio-modal.theme-light .studio-folder-name { color: #0f172a !important; }
+    .studio-modal.theme-light .studio-folder-path { color: #64748b !important; }
+    .studio-modal.theme-light .studio-playlist-card {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+    }
+    .studio-modal.theme-light .studio-playlist-name { color: #0f172a !important; }
+    .studio-modal.theme-light .studio-main-area {
+        background: #ffffff !important;
+    }
+    .studio-modal.theme-light .studio-filter-strip {
+        background: #f8fafc !important;
+        border-bottom: 1px solid #e2e8f0 !important;
+    }
+    .studio-modal.theme-light .studio-search-wrap {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        color: #64748b !important;
+    }
+    .studio-modal.theme-light .studio-search-input { color: #0f172a !important; }
+    .studio-modal.theme-light .studio-filter-select {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        color: #0f172a !important;
+    }
+    .studio-modal.theme-light .studio-filter-select option {
+        background: #ffffff !important;
+        color: #0f172a !important;
+    }
+    .studio-modal.theme-light .studio-batch-strip {
+        background: #f1f5f9 !important;
+        border-bottom: 1px solid #e2e8f0 !important;
+    }
+    .studio-modal.theme-light .studio-table thead {
+        background: #f8fafc !important;
+        border-bottom: 2px solid #cbd5e1 !important;
+    }
+    .studio-modal.theme-light .studio-table th { color: #475569 !important; }
+    .studio-modal.theme-light .studio-table tbody tr {
+        border-bottom: 1px solid #e2e8f0 !important;
+    }
+    .studio-modal.theme-light .studio-table tbody tr:hover {
+        background: #f8fafc !important;
+    }
+    .studio-modal.theme-light .studio-table tbody tr.row-on-air {
+        background: #e0f2fe !important;
+    }
+    .studio-modal.theme-light .studio-table tbody tr.row-cue {
+        background: #fef3c7 !important;
+    }
+    .studio-modal.theme-light .studio-table tbody tr.row-selected {
+        background: #f0f9ff !important;
+    }
+    .studio-modal.theme-light .studio-track-title { color: #0f172a !important; }
+    .studio-modal.theme-light .studio-track-artist { color: #334155 !important; }
+    .studio-modal.theme-light .studio-track-album { color: #64748b !important; }
+    .studio-modal.theme-light .studio-track-duration { color: #475569 !important; }
+    .studio-modal.theme-light .studio-audition-deck {
+        background: #ffffff !important;
+        border-top: 1px solid #e2e8f0 !important;
+    }
+    .studio-modal.theme-light .studio-deck-title { color: #0f172a !important; }
+    .studio-modal.theme-light .studio-deck-artist { color: #64748b !important; }
+    .studio-modal.theme-light .studio-pagination-strip {
+        background: #f8fafc !important;
+        border-top: 1px solid #e2e8f0 !important;
+    }
+    .studio-modal.theme-light .studio-submodal {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        color: #0f172a !important;
+    }
+    .studio-modal.theme-light .studio-submodal-header {
+        background: #f8fafc !important;
+        border-bottom: 1px solid #e2e8f0 !important;
+    }
+    .studio-modal.theme-light .studio-submodal-title { color: #0f172a !important; }
+    .studio-modal.theme-light .studio-submodal-footer {
+        background: #f8fafc !important;
+        border-top: 1px solid #e2e8f0 !important;
+    }
+    .studio-modal.theme-light .studio-input {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        color: #0f172a !important;
+    }
+</style>
 
 @code {
-    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public bool IsOpen { get; set; } = false;
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+    [Parameter] public MicrophoneCaptureService? MicService { get; set; }
+    [Parameter] public AudioDuckingMixer? ActiveMixer { get; set; }
+    [Parameter] public EventCallback OnToggleMicState { get; set; }
+    [Parameter] public EventCallback OnMicDown { get; set; }
+    [Parameter] public EventCallback OnMicUp { get; set; }
+    [Parameter] public EventCallback OnToggleHearMyself { get; set; }
 
-    private string _folderPath = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-    private string _searchQuery = string.Empty;
-    private bool _isScanning;
+    private AudioDuckingMixer? EffectiveMixer => ActiveMixer ?? CurrentStation?.Mixer;
+    private MicrophoneCaptureService? EffectiveMicService => MicService;
+    private bool _showCrossfadeDialog = false;
 
-    private IEnumerable<LocalPlaylistTrack> FilteredTracks {
-        get {
-            var all = LocalPlayer.Playlist;
-            if (string.IsNullOrWhiteSpace(_searchQuery)) {
-                return all.Take(200);
+    private async Task HandleToggleMic() {
+        if (OnToggleMicState.HasDelegate) {
+            await OnToggleMicState.InvokeAsync();
+        } else if (EffectiveMixer != null) {
+            if (EffectiveMixer.ControlMode == MicControlMode.PushToMute) {
+                EffectiveMixer.IsToggleMuted = !EffectiveMixer.IsToggleMuted;
+            } else {
+                EffectiveMixer.LatchActive = !EffectiveMixer.LatchActive;
             }
-            return all.Where(t =>
-                t.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) ||
-                t.Artist.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) ||
-                t.Album.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)).Take(200);
         }
     }
 
-    private async Task ScanFolderAsync() {
-        if (string.IsNullOrWhiteSpace(_folderPath) || !System.IO.Directory.Exists(_folderPath)) {
-            Snackbar.Add("Folder does not exist.", Severity.Warning);
-            return;
+    private async Task HandleMicDown() {
+        if (OnMicDown.HasDelegate) {
+            await OnMicDown.InvokeAsync();
+        } else if (EffectiveMixer != null) {
+            if (EffectiveMixer.ControlMode == MicControlMode.PushToMute) {
+                EffectiveMixer.PushToMuteActive = true;
+            } else {
+                EffectiveMixer.PushToTalkActive = true;
+            }
         }
-        _isScanning = true;
+    }
+
+    private async Task HandleMicUp() {
+        if (OnMicUp.HasDelegate) {
+            await OnMicUp.InvokeAsync();
+        } else if (EffectiveMixer != null) {
+            if (EffectiveMixer.ControlMode == MicControlMode.PushToMute) {
+                EffectiveMixer.PushToMuteActive = false;
+            } else {
+                EffectiveMixer.PushToTalkActive = false;
+            }
+        }
+    }
+
+    private async Task HandleToggleHearMyself() {
+        if (OnToggleHearMyself.HasDelegate) {
+            await OnToggleHearMyself.InvokeAsync();
+        } else if (EffectiveMicService != null) {
+            EffectiveMicService.IsMonitoring = !EffectiveMicService.IsMonitoring;
+        }
+    }
+
+    private string SelectedStationId = "";
+    private StationPipeline CurrentStation => StationManager.GetStationById(SelectedStationId) ?? StationManager.GetActiveStation();
+    private LocalMusicPlayerService CurrentPlayer => CurrentStation.Player;
+
+    private bool IsLightTheme {
+        get {
+            var active = ThemeService.GetTheme(ProfileManager.CurrentProfile.WebTheme);
+            return active?.IsLight ?? false;
+        }
+    }
+
+    private string SearchQuery = "";
+    private string FormatFilter = "ALL";
+    private string SourceFilter = "ALL";
+    private string SortColumn = "Title";
+    private bool SortDescending = false;
+
+    private int CurrentPage = 1;
+    private int PageSize = 50;
+    private string _windowSize = "standard";
+
+    private void SetWindowSize(string size) {
+        _windowSize = size;
+        StateHasChanged();
+    }
+
+    private void OnPageSizeChanged(ChangeEventArgs e) {
+        if (int.TryParse(e.Value?.ToString(), out int size) && size > 0) {
+            PageSize = size;
+            CurrentPage = 1;
+            StateHasChanged();
+        }
+    }
+
+    private HashSet<string> SelectedTrackIds = new();
+    private HashSet<string> _missingTrackIds = new();
+
+    // User Configured Music Folders (100% User-Managed)
+    private List<string> _configuredFolders = new();
+    private bool ScanSubfolders = true;
+
+    // Saved Playlists Cache
+    private List<string> _savedPlaylists = new();
+    private bool _isLoadingPlaylists = false;
+
+    // Background Scanning & SQLite Caching
+    private bool IsScanningLibrary => LibraryScanner.IsScanning;
+    private int ScanScannedCount => LibraryScanner.ScannedCount;
+    private int ScanTotalCount => LibraryScanner.TotalCount;
+    private string ScanCurrentFile => LibraryScanner.CurrentFile;
+
+    // View Modes & Subfolder Explorer
+    private string _libraryViewMode = "ALL"; // "ALL" or "SUBFOLDERS"
+    private string? _selectedSubfolderPath = null;
+    private bool _includeNestedSubfolders = true;
+    private HashSet<string> _expandedFolders = new(StringComparer.OrdinalIgnoreCase);
+    private List<SubfolderNode> _folderTree = new();
+    private int _sqliteTrackCount = 0;
+    private List<LocalPlaylistTrack> _dbPagedTracks = new();
+    private int _dbTotalCount = 0;
+    private bool _isLoadingDbTracks = false;
+
+    // Toast Status Feedback
+    private string _toolStatusMessage = "";
+    private System.Timers.Timer? _toastTimer;
+
+    // Private Headphone Cue Auditioning
+#pragma warning disable CS0618
+    private readonly AuditionPlayer _audition = new();
+#pragma warning restore CS0618
+    private System.Timers.Timer? _auditionTimer;
+    private string? _auditionTrackId;
+    private bool _isAuditionPlaying = false;
+    private float _auditionVolume = 0.8f;
+    private TimeSpan _auditionPosition = TimeSpan.Zero;
+    private TimeSpan _auditionDuration = TimeSpan.Zero;
+
+    // Sub-Modals State
+    private bool ShowAlbumArt = true;
+    private LocalPlaylistTrack? _editingTrack;
+    private string _editTitle = "";
+    private string _editArtist = "";
+    private string _editAlbum = "";
+
+    private bool _showJingleDialog = false;
+    private string _jingleFilePath = "";
+    private int _jingleInterval = 4;
+
+    private bool _showTargetTimeDialog = false;
+    private int _targetMinutesInput = 60;
+    private TimeSpan? _targetShowDuration = null;
+
+    private string? _renamingPlaylistOriginal = null;
+    private string _renamingPlaylistNewName = "";
+
+    private LocalPlaylistTrack? CurrentAuditionTrack {
+        get {
+            if (string.IsNullOrEmpty(_auditionTrackId)) return null;
+            return CurrentPlayer.Playlist.FirstOrDefault(t => t.Id == _auditionTrackId) 
+                   ?? _dbPagedTracks.FirstOrDefault(t => t.Id == _auditionTrackId);
+        }
+    }
+
+    private TimeSpan TotalPlaylistDuration {
+        get {
+            var sum = TimeSpan.Zero;
+            foreach (var t in CurrentPlayer.Playlist) {
+                sum += t.Duration;
+            }
+            return sum;
+        }
+    }
+
+    private string TargetDiffClass {
+        get {
+            if (!_targetShowDuration.HasValue) return "";
+            return TotalPlaylistDuration >= _targetShowDuration.Value ? "over" : "under";
+        }
+    }
+
+    private string TargetDiffText {
+        get {
+            if (!_targetShowDuration.HasValue) return "";
+            var diff = TotalPlaylistDuration - _targetShowDuration.Value;
+            string sign = diff >= TimeSpan.Zero ? "+" : "-";
+            var abs = diff.Duration();
+            return $"{sign}{abs.Hours:D2}h {abs.Minutes:D2}m";
+        }
+    }
+
+    protected override void OnInitialized() {
+        SelectedStationId = ProfileManager.CurrentProfile.ActiveStationId;
+        if (string.IsNullOrEmpty(SelectedStationId)) {
+            SelectedStationId = StationManager.GetActiveStation().Config.Id;
+        }
+
+        _configuredFolders = LoadConfiguredFolders();
+
+        _auditionTimer = new System.Timers.Timer(250);
+        _auditionTimer.Elapsed += (s, e) => {
+            if (_audition.HasTrack) {
+                _auditionPosition = _audition.Position;
+                _isAuditionPlaying = _audition.IsPlaying;
+                InvokeAsync(StateHasChanged);
+            }
+        };
+
+        _toastTimer = new System.Timers.Timer(5000);
+        _toastTimer.AutoReset = false;
+        _toastTimer.Elapsed += (s, e) => {
+            _toolStatusMessage = "";
+            InvokeAsync(StateHasChanged);
+        };
+
+        LibraryScanner.ProgressChanged += OnScannerProgressChanged;
+        LibraryScanner.ScanCompleted += OnScannerCompleted;
+        _ = RefreshFolderTreeAsync();
+    }
+
+    protected override async Task OnParametersSetAsync() {
+        if (IsOpen) {
+            if (_savedPlaylists.Count == 0 && !_isLoadingPlaylists) {
+                await LoadSavedPlaylistsAsync();
+            }
+            if (_libraryViewMode == "SUBFOLDERS" && _dbPagedTracks.Count == 0) {
+                await LoadDbTracksAsync();
+            }
+        }
+    }
+
+    private void ShowToast(string message) {
+        _toolStatusMessage = message;
+        _toastTimer?.Stop();
+        _toastTimer?.Start();
+        StateHasChanged();
+    }
+
+    private static string GetConfiguredFoldersFilePath() {
+        string baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gasp");
+        if (!Directory.Exists(baseDir)) {
+            try { Directory.CreateDirectory(baseDir); } catch { }
+        }
+        return Path.Combine(baseDir, "music_folders.json");
+    }
+
+    private List<string> LoadConfiguredFolders() {
         try {
-            int added = await LocalPlayer.AddDirectoryAsync(_folderPath, recursive: true);
-            Snackbar.Add($"Added {added} tracks.", Severity.Success);
+            string file = GetConfiguredFoldersFilePath();
+            if (File.Exists(file)) {
+                string json = File.ReadAllText(file);
+                var list = JsonSerializer.Deserialize<List<string>>(json);
+                if (list != null) {
+                    return list.Where(d => !string.IsNullOrWhiteSpace(d)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                }
+            }
+        } catch { }
+
+        return new List<string>();
+    }
+
+    private void SaveConfiguredFolders(List<string> folders) {
+        try {
+            string file = GetConfiguredFoldersFilePath();
+            string json = JsonSerializer.Serialize(folders, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(file, json);
+        } catch (Exception ex) {
+            Console.WriteLine($"[StudioLibrary] Error saving folders: {ex.Message}");
+        }
+    }
+
+    private async Task AddMusicFolderAsync() {
+        try {
+            var ofd = new Gasp.Linux.OpenFolderDialog {
+                Title = "Select Music Folder from Local or Cloud Drive"
+            };
+            if (ofd.ShowDialog() == true && !string.IsNullOrWhiteSpace(ofd.FolderName)) {
+                string folder = ofd.FolderName;
+                if (!_configuredFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) {
+                    _configuredFolders.Add(folder);
+                    SaveConfiguredFolders(_configuredFolders);
+                }
+                StartBackgroundScan(folder);
+            }
+        } catch (Exception ex) {
+            Console.WriteLine($"[StudioLibrary] Error adding folder: {ex.Message}");
+        }
+    }
+
+    private async Task EditMusicFolderAsync(string oldFolder) {
+        try {
+            var ofd = new Gasp.Linux.OpenFolderDialog {
+                Title = "Change Music Folder Location",
+                InitialDirectory = Directory.Exists(oldFolder) ? oldFolder : null
+            };
+            if (ofd.ShowDialog() == true && !string.IsNullOrWhiteSpace(ofd.FolderName)) {
+                string newFolder = ofd.FolderName;
+                int idx = _configuredFolders.FindIndex(f => string.Equals(f, oldFolder, StringComparison.OrdinalIgnoreCase));
+                if (idx >= 0) {
+                    _configuredFolders[idx] = newFolder;
+                } else {
+                    _configuredFolders.Add(newFolder);
+                }
+                SaveConfiguredFolders(_configuredFolders);
+                StartBackgroundScan(newFolder);
+            }
+        } catch (Exception ex) {
+            Console.WriteLine($"[StudioLibrary] Error editing folder: {ex.Message}");
+        }
+    }
+
+    private void RemoveMusicFolder(string folder) {
+        _configuredFolders.RemoveAll(f => string.Equals(f, folder, StringComparison.OrdinalIgnoreCase));
+        SaveConfiguredFolders(_configuredFolders);
+
+        var toRemove = CurrentPlayer.Playlist
+            .Where(t => t.FilePath.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        foreach (var trk in toRemove) {
+            CurrentPlayer.RemoveTrack(trk);
+            SelectedTrackIds.Remove(trk.Id);
+        }
+
+        _ = LibraryDb.RemoveTracksUnderDirectoryAsync(folder);
+        _ = RefreshFolderTreeAsync();
+
+        ShowToast($"Removed folder and {toRemove.Count} tracks from library.");
+        StateHasChanged();
+    }
+
+    private async Task LoadSavedPlaylistsAsync() {
+        if (_isLoadingPlaylists) return;
+        _isLoadingPlaylists = true;
+
+        try {
+            _savedPlaylists = await Task.Run(() => ScanSavedPlaylistsFast());
+        } catch (Exception ex) {
+            Console.WriteLine($"[StudioLibrary] Error reading saved playlists: {ex.Message}");
         } finally {
-            _isScanning = false;
+            _isLoadingPlaylists = false;
+            await InvokeAsync(StateHasChanged);
         }
     }
 
-    private void LoadAllToDeck() {
-        if (LocalPlayer.Playlist.Count > 0) {
-            LocalPlayer.PlayTrack(0);
-            Snackbar.Add("Started playback from library.", Severity.Success);
+    private List<string> ScanSavedPlaylistsFast() {
+        string dir = LocalMusicPlayerService.GetPlaylistsDirectory();
+        if (!Directory.Exists(dir)) return new List<string>();
+
+        var validExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".m3u", ".m3u8", ".json" };
+        var di = new DirectoryInfo(dir);
+        return di.EnumerateFiles("*.*", SearchOption.TopDirectoryOnly)
+            .Where(f => validExts.Contains(f.Extension))
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .Select(f => f.Name)
+            .ToList();
+    }
+
+    private void StartBackgroundScan(string folderPath) {
+        if (LibraryScanner.IsScanning) return;
+
+        _ = LibraryScanner.StartScanAsync(folderPath, ScanSubfolders);
+    }
+
+    private void CancelLibraryScan() {
+        LibraryScanner.CancelScan();
+    }
+
+    private void OnScannerProgressChanged(object? sender, LibraryScanProgressEventArgs e) {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private async void OnScannerCompleted(object? sender, LibraryScanCompletedEventArgs e) {
+        await RefreshFolderTreeAsync();
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        }
+        ShowToast(e.WasCancelled
+            ? "Folder indexing cancelled."
+            : $"✓ Indexed {e.TotalIndexed:N0} tracks ({e.CacheHits:N0} cached, {e.NewlyIndexed:N0} new) in {e.Elapsed.TotalSeconds:0.1}s.");
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task RefreshFolderTreeAsync() {
+        try {
+            _folderTree = await LibraryDb.GetFolderTreeAsync(_configuredFolders);
+            _sqliteTrackCount = await LibraryDb.GetTotalTrackCountAsync();
+            await InvokeAsync(StateHasChanged);
+        } catch (Exception ex) {
+            Console.WriteLine($"[StudioLibrary] Error refreshing folder tree: {ex.Message}");
         }
     }
 
-    private void PlaySingle(LocalPlaylistTrack track) {
-        LocalPlayer.PlayTrack(track);
+    private async Task SelectFolderFilter(string folderPath) {
+        _libraryViewMode = "SUBFOLDERS";
+        _selectedSubfolderPath = folderPath;
+        CurrentPage = 1;
+        await LoadDbTracksAsync();
     }
 
-    private void Close() => MudDialog.Close();
+    private void ToggleExpandFolder(string folderPath) {
+        if (_expandedFolders.Contains(folderPath)) {
+            _expandedFolders.Remove(folderPath);
+        } else {
+            _expandedFolders.Add(folderPath);
+        }
+    }
+
+    private async Task EnqueueSubfolderAsync(string subfolderPath, bool recursive = true) {
+        try {
+            var dbTracks = await LibraryDb.GetTracksForFolderAsync(subfolderPath, recursive);
+            if (dbTracks.Count > 0) {
+                var playlistTracks = dbTracks.Select(t => t.ToPlaylistTrack()).ToList();
+                CurrentPlayer.EnqueueTracks(playlistTracks);
+                ShowToast($"✓ Added {playlistTracks.Count} tracks from {Path.GetFileName(subfolderPath)} to active channel queue.");
+            } else {
+                StartBackgroundScan(subfolderPath);
+            }
+        } catch (Exception ex) {
+            ShowToast($"Failed to enqueue subfolder: {ex.Message}");
+        }
+    }
+
+    private RenderFragment RenderSubfolderNodes(List<SubfolderNode> nodes) => __builder => {
+        <div class="studio-subfolder-list">
+            @foreach (var node in nodes) {
+                bool isSel = _libraryViewMode == "SUBFOLDERS" && string.Equals(_selectedSubfolderPath, node.FullPath, StringComparison.OrdinalIgnoreCase);
+                <div class="studio-subfolder-item @(isSel ? "active" : "")">
+                    <div class="studio-subfolder-item-row" @onclick="@(() => SelectFolderFilter(node.FullPath))" title="@node.FullPath">
+                        <span class="studio-subfolder-icon">📁</span>
+                        <span class="studio-subfolder-name">@node.Name</span>
+                        <span class="studio-subfolder-count">(@node.TotalTrackCount)</span>
+                    </div>
+                    @if (node.Children.Count > 0) {
+                        <div class="studio-subfolder-nested">
+                            @RenderSubfolderNodes(node.Children)
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    };
+
+    /* ==========================================================================
+       Playlist Automation & Curation Tools
+       ========================================================================== */
+
+    // Tool 1: Deduplicate Playlist (by exact path OR Title + Artist)
+    private void DeduplicatePlaylist() {
+        var existing = CurrentPlayer.Playlist;
+        if (existing.Count == 0) return;
+
+        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var deduped = new List<LocalPlaylistTrack>();
+        int removedCount = 0;
+
+        foreach (var t in existing) {
+            string key = $"{t.Artist?.Trim()} - {t.Title?.Trim()}";
+            if (seenPaths.Contains(t.FilePath) || (!string.IsNullOrWhiteSpace(key) && seenKeys.Contains(key))) {
+                removedCount++;
+            } else {
+                seenPaths.Add(t.FilePath);
+                if (!string.IsNullOrWhiteSpace(key)) seenKeys.Add(key);
+                deduped.Add(t);
+            }
+        }
+
+        if (removedCount > 0) {
+            CurrentPlayer.LoadTracksToActive(deduped, startPlaying: false);
+            ShowToast($"🧹 Removed {removedCount} duplicate tracks from playlist.");
+        } else {
+            ShowToast("✓ No duplicates found. Playlist is clean!");
+        }
+    }
+
+    // Tool 2: Dead / Missing File Pruner
+    private async Task PruneMissingFilesAsync() {
+        var existing = CurrentPlayer.Playlist;
+        if (existing.Count == 0) return;
+
+        ShowToast("Scanning playlist files on disk...");
+        var missingIds = new HashSet<string>();
+        var validTracks = new List<LocalPlaylistTrack>();
+
+        await Task.Run(() => {
+            foreach (var t in existing) {
+                if (File.Exists(t.FilePath)) {
+                    validTracks.Add(t);
+                } else {
+                    missingIds.Add(t.Id);
+                }
+            }
+        });
+
+        _missingTrackIds = missingIds;
+
+        if (missingIds.Count > 0) {
+            CurrentPlayer.LoadTracksToActive(validTracks, startPlaying: false);
+            ShowToast($"⚠️ Pruned {missingIds.Count} missing audio files from playlist.");
+        } else {
+            ShowToast("✓ All audio files verified successfully on disk.");
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // Tool 3: Permanent In-Place Reshuffle
+    private void ReshufflePlaylistOrder() {
+        var list = CurrentPlayer.Playlist.ToList();
+        if (list.Count <= 1) return;
+
+        var rng = new Random();
+        int n = list.Count;
+        while (n > 1) {
+            n--;
+            int k = rng.Next(n + 1);
+            var temp = list[k];
+            list[k] = list[n];
+            list[n] = temp;
+        }
+
+        CurrentPlayer.LoadTracksToActive(list, startPlaying: false);
+        ShowToast("🔀 Playlist order permanently reshuffled in-place.");
+    }
+
+    // Tool 4: Fair Artist Separation Algorithm
+    private void ApplyArtistSeparation() {
+        var list = CurrentPlayer.Playlist.ToList();
+        if (list.Count <= 2) return;
+
+        // Group tracks by artist
+        var groups = list.GroupBy(t => t.Artist?.Trim().ToLowerInvariant() ?? "")
+            .OrderByDescending(g => g.Count())
+            .Select(g => new Queue<LocalPlaylistTrack>(g))
+            .ToList();
+
+        var reordered = new List<LocalPlaylistTrack>(list.Count);
+        int totalTracks = list.Count;
+        var recentArtists = new Queue<string>();
+        int spacing = Math.Min(4, groups.Count - 1);
+
+        while (reordered.Count < totalTracks) {
+            bool placed = false;
+
+            // Find group with highest count whose artist was not placed recently
+            foreach (var group in groups.OrderByDescending(g => g.Count())) {
+                if (group.Count == 0) continue;
+                string artist = group.Peek().Artist?.Trim().ToLowerInvariant() ?? "";
+
+                if (!recentArtists.Contains(artist)) {
+                    var track = group.Dequeue();
+                    reordered.Add(track);
+                    recentArtists.Enqueue(artist);
+                    if (recentArtists.Count > spacing) recentArtists.Dequeue();
+                    placed = true;
+                    break;
+                }
+            }
+
+            // Fallback if every remaining artist is in recent buffer
+            if (!placed) {
+                var largestGroup = groups.Where(g => g.Count > 0).OrderByDescending(g => g.Count()).FirstOrDefault();
+                if (largestGroup != null) {
+                    var track = largestGroup.Dequeue();
+                    reordered.Add(track);
+                    string artist = track.Artist?.Trim().ToLowerInvariant() ?? "";
+                    recentArtists.Enqueue(artist);
+                    if (recentArtists.Count > spacing) recentArtists.Dequeue();
+                } else {
+                    break;
+                }
+            }
+        }
+
+        CurrentPlayer.LoadTracksToActive(reordered, startPlaying: false);
+        ShowToast("⚖️ Applied radio artist separation across playlist.");
+    }
+
+    // Tool 5: Jingle / Sweeper Inserter
+    private void OpenJingleDialog() {
+        _showJingleDialog = true;
+    }
+
+    private void BrowseJingleFile() {
+        try {
+            var ofd = new Gasp.Linux.OpenFileDialog {
+                Title = "Select Station ID or Jingle Audio File",
+                Filter = "Audio Files (*.mp3;*.wav;*.m4a;*.flac;*.ogg)|*.mp3;*.wav;*.m4a;*.flac;*.ogg"
+            };
+            if (ofd.ShowDialog() == true) {
+                _jingleFilePath = ofd.FileName;
+            }
+        } catch { }
+    }
+
+    private void ApplyJingleInsertion() {
+        if (string.IsNullOrWhiteSpace(_jingleFilePath) || !File.Exists(_jingleFilePath) || _jingleInterval <= 0) return;
+
+        var existing = CurrentPlayer.Playlist.ToList();
+        if (existing.Count == 0) return;
+
+        var jingleTrack = LocalMusicPlayerService.ExtractTrackMetadata(_jingleFilePath);
+        jingleTrack.Title = $"[Station ID] {jingleTrack.Title}";
+
+        var result = new List<LocalPlaylistTrack>();
+        int countSinceJingle = 0;
+        int inserted = 0;
+
+        foreach (var t in existing) {
+            result.Add(t);
+            countSinceJingle++;
+            if (countSinceJingle >= _jingleInterval) {
+                // Insert a clone of the jingle
+                var clone = new LocalPlaylistTrack {
+                    Id = Guid.NewGuid().ToString("N"),
+                    FilePath = jingleTrack.FilePath,
+                    Title = jingleTrack.Title,
+                    Artist = jingleTrack.Artist,
+                    Album = jingleTrack.Album,
+                    Duration = jingleTrack.Duration
+                };
+                result.Add(clone);
+                countSinceJingle = 0;
+                inserted++;
+            }
+        }
+
+        CurrentPlayer.LoadTracksToActive(result, startPlaying: false);
+        _showJingleDialog = false;
+        ShowToast($"📢 Inserted {inserted} station jingles every {_jingleInterval} songs.");
+    }
+
+    // Tool 6: Show Target Duration Dialog
+    private void OpenTargetTimeDialog() {
+        _targetMinutesInput = (int)(_targetShowDuration?.TotalMinutes ?? 60);
+        _showTargetTimeDialog = true;
+    }
+
+    private void SaveTargetDuration() {
+        _targetShowDuration = TimeSpan.FromMinutes(Math.Max(5, _targetMinutesInput));
+        _showTargetTimeDialog = false;
+        ShowToast($"⏱️ Target show duration set to {_targetMinutesInput} minutes.");
+    }
+
+    private void ClearTargetDuration() {
+        _targetShowDuration = null;
+        _showTargetTimeDialog = false;
+        ShowToast("Target show duration cleared.");
+    }
+
+    // Tool 7: Saved Playlists Sidebar Management
+    private void MergeSavedPlaylist(string playlistName) {
+        string dir = LocalMusicPlayerService.GetPlaylistsDirectory();
+        string path = Path.Combine(dir, playlistName);
+        if (!File.Exists(path)) return;
+
+        try {
+            int before = CurrentPlayer.Playlist.Count;
+            // Temporary player to load without stopping active broadcast
+            var tempPlayer = new LocalMusicPlayerService();
+            tempPlayer.LoadPlaylist(path);
+            var loaded = tempPlayer.Playlist;
+            CurrentPlayer.EnqueueTracks(loaded);
+            ShowToast($"Appended {loaded.Count} tracks from {playlistName}.");
+        } catch (Exception ex) {
+            ShowToast($"Failed to merge playlist: {ex.Message}");
+        }
+    }
+
+    private void CloneSavedPlaylist(string playlistName) {
+        string dir = LocalMusicPlayerService.GetPlaylistsDirectory();
+        string src = Path.Combine(dir, playlistName);
+        if (!File.Exists(src)) return;
+
+        string ext = Path.GetExtension(playlistName);
+        string nameWithoutExt = Path.GetFileNameWithoutExtension(playlistName);
+        string cloneName = $"{nameWithoutExt} (Copy){ext}";
+        string dest = Path.Combine(dir, cloneName);
+
+        try {
+            File.Copy(src, dest, overwrite: true);
+            _savedPlaylists = ScanSavedPlaylistsFast();
+            ShowToast($"Duplicated playlist as '{cloneName}'.");
+        } catch (Exception ex) {
+            ShowToast($"Error duplicating: {ex.Message}");
+        }
+    }
+
+    private void OpenRenamePlaylistDialog(string playlistName) {
+        _renamingPlaylistOriginal = playlistName;
+        _renamingPlaylistNewName = Path.GetFileNameWithoutExtension(playlistName);
+    }
+
+    private void ConfirmRenamePlaylist() {
+        if (string.IsNullOrEmpty(_renamingPlaylistOriginal) || string.IsNullOrWhiteSpace(_renamingPlaylistNewName)) return;
+
+        string dir = LocalMusicPlayerService.GetPlaylistsDirectory();
+        string src = Path.Combine(dir, _renamingPlaylistOriginal);
+        string ext = Path.GetExtension(_renamingPlaylistOriginal);
+        string dest = Path.Combine(dir, $"{_renamingPlaylistNewName.Trim()}{ext}");
+
+        try {
+            if (File.Exists(src) && !File.Exists(dest)) {
+                File.Move(src, dest);
+                _savedPlaylists = ScanSavedPlaylistsFast();
+                ShowToast($"Renamed playlist to '{Path.GetFileName(dest)}'.");
+            }
+        } catch (Exception ex) {
+            ShowToast($"Error renaming: {ex.Message}");
+        } finally {
+            _renamingPlaylistOriginal = null;
+        }
+    }
+
+    private void DeleteSavedPlaylist(string playlistName) {
+        string dir = LocalMusicPlayerService.GetPlaylistsDirectory();
+        string path = Path.Combine(dir, playlistName);
+        try {
+            if (File.Exists(path)) {
+                File.Delete(path);
+                _savedPlaylists.Remove(playlistName);
+                ShowToast($"Deleted playlist '{playlistName}'.");
+            }
+        } catch (Exception ex) {
+            ShowToast($"Error deleting: {ex.Message}");
+        }
+    }
+
+    // Tool 8: Metadata Quick Editor
+    private void OpenMetadataEditor(LocalPlaylistTrack track) {
+        _editingTrack = track;
+        _editTitle = track.Title;
+        _editArtist = track.Artist;
+        _editAlbum = track.Album ?? "";
+    }
+
+    private void SaveMetadataEdit() {
+        if (_editingTrack == null) return;
+
+        _editingTrack.Title = _editTitle.Trim();
+        _editingTrack.Artist = _editArtist.Trim();
+        _editingTrack.Album = _editAlbum.Trim();
+
+        _editingTrack = null;
+        ShowToast("✓ Updated broadcast metadata.");
+        StateHasChanged();
+    }
+
+    // Batch Actions: Move to Top, Move to Bottom
+    private void MoveSelectedToTop() {
+        if (SelectedTrackIds.Count == 0) return;
+        var selected = CurrentPlayer.Playlist.Where(t => SelectedTrackIds.Contains(t.Id)).ToList();
+        var unselected = CurrentPlayer.Playlist.Where(t => !SelectedTrackIds.Contains(t.Id)).ToList();
+
+        var reordered = new List<LocalPlaylistTrack>();
+        reordered.AddRange(selected);
+        reordered.AddRange(unselected);
+
+        CurrentPlayer.LoadTracksToActive(reordered, startPlaying: false);
+        ShowToast($"Moved {selected.Count} tracks to top of queue.");
+    }
+
+    private void MoveSelectedToBottom() {
+        if (SelectedTrackIds.Count == 0) return;
+        var selected = CurrentPlayer.Playlist.Where(t => SelectedTrackIds.Contains(t.Id)).ToList();
+        var unselected = CurrentPlayer.Playlist.Where(t => !SelectedTrackIds.Contains(t.Id)).ToList();
+
+        var reordered = new List<LocalPlaylistTrack>();
+        reordered.AddRange(unselected);
+        reordered.AddRange(selected);
+
+        CurrentPlayer.LoadTracksToActive(reordered, startPlaying: false);
+        ShowToast($"Moved {selected.Count} tracks to end of queue.");
+    }
+
+    private void InvertSelection() {
+        var visibleIds = PagedTracks.Select(t => t.Id).ToHashSet();
+        var newSelected = new HashSet<string>();
+        foreach (var id in visibleIds) {
+            if (!SelectedTrackIds.Contains(id)) {
+                newSelected.Add(id);
+            }
+        }
+        SelectedTrackIds = newSelected;
+    }
+
+    /* ==========================================================================
+       Table Helpers, Database Querying & Filtering
+       ========================================================================== */
+
+    private async Task SwitchViewMode(string mode) {
+        _libraryViewMode = mode;
+        CurrentPage = 1;
+        SelectedTrackIds.Clear();
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        } else {
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadDbTracksAsync() {
+        try {
+            _isLoadingDbTracks = true;
+            StateHasChanged();
+
+            var (records, totalCount) = await LibraryDb.QueryTracksAsync(
+                directoryPath: _selectedSubfolderPath,
+                recursive: _includeNestedSubfolders,
+                searchQuery: SearchQuery,
+                formatFilter: FormatFilter,
+                sourceFilter: SourceFilter,
+                sortColumn: SortColumn,
+                sortDescending: SortDescending,
+                page: CurrentPage,
+                pageSize: PageSize
+            );
+
+            _dbPagedTracks = records.Select(r => r.ToPlaylistTrack()).ToList();
+            _dbTotalCount = totalCount;
+        } catch (Exception ex) {
+            Console.WriteLine($"[StudioLibrary] Error loading tracks from database: {ex.Message}");
+        } finally {
+            _isLoadingDbTracks = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs e) {
+        SearchQuery = e.Value?.ToString() ?? "";
+        CurrentPage = 1;
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        }
+    }
+
+    private async Task ClearSearch() {
+        SearchQuery = "";
+        CurrentPage = 1;
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        }
+    }
+
+    private async Task OnFormatFilterChanged(ChangeEventArgs e) {
+        FormatFilter = e.Value?.ToString() ?? "ALL";
+        CurrentPage = 1;
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        }
+    }
+
+    private async Task OnSourceFilterChanged(ChangeEventArgs e) {
+        SourceFilter = e.Value?.ToString() ?? "ALL";
+        CurrentPage = 1;
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        }
+    }
+
+    private async Task OnSortColumnChanged(ChangeEventArgs e) {
+        SortColumn = e.Value?.ToString() ?? "Title";
+        CurrentPage = 1;
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        }
+    }
+
+    private async Task ToggleSortDirection() {
+        SortDescending = !SortDescending;
+        CurrentPage = 1;
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        }
+    }
+
+    private async Task SetPage(int page) {
+        CurrentPage = Math.Max(1, Math.Min(page, TotalPages));
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        }
+    }
+
+    private async Task OnIncludeNestedChanged(ChangeEventArgs e) {
+        _includeNestedSubfolders = (bool)(e.Value ?? true);
+        CurrentPage = 1;
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        }
+    }
+
+    private async Task ClearSubfolderFilter() {
+        _selectedSubfolderPath = null;
+        CurrentPage = 1;
+        if (_libraryViewMode == "SUBFOLDERS") {
+            await LoadDbTracksAsync();
+        }
+    }
+
+    private List<LocalPlaylistTrack> FilteredQueueTracks {
+        get {
+            IEnumerable<LocalPlaylistTrack> list = CurrentPlayer.Playlist;
+
+            if (!string.IsNullOrWhiteSpace(SearchQuery)) {
+                string q = SearchQuery.Trim();
+                list = list.Where(t => 
+                    (t.Title?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (t.Artist?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (t.Album?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (Path.GetFileName(t.FilePath)?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false));
+            }
+
+            if (FormatFilter != "ALL") {
+                list = list.Where(t => {
+                    string ext = Path.GetExtension(t.FilePath).TrimStart('.').ToUpperInvariant();
+                    return ext == FormatFilter || (FormatFilter == "M4A" && (ext == "M4A" || ext == "AAC"));
+                });
+            }
+
+            if (SourceFilter == "CLOUD") {
+                list = list.Where(t => IsCloudPath(t.FilePath));
+            } else if (SourceFilter == "LOCAL") {
+                list = list.Where(t => !IsCloudPath(t.FilePath));
+            }
+
+            list = SortColumn switch {
+                "Artist" => SortDescending ? list.OrderByDescending(t => t.Artist) : list.OrderBy(t => t.Artist),
+                "Duration" => SortDescending ? list.OrderByDescending(t => t.Duration) : list.OrderBy(t => t.Duration),
+                "Type" => SortDescending ? list.OrderByDescending(t => Path.GetExtension(t.FilePath)) : list.OrderBy(t => Path.GetExtension(t.FilePath)),
+                _ => SortDescending ? list.OrderByDescending(t => t.Title) : list.OrderBy(t => t.Title)
+            };
+
+            return list.ToList();
+        }
+    }
+
+    private int TotalDisplayedTracksCount =>
+        _libraryViewMode == "SUBFOLDERS" ? _dbTotalCount : FilteredQueueTracks.Count;
+
+    private int TotalPages =>
+        Math.Max(1, (int)Math.Ceiling(TotalDisplayedTracksCount / (double)PageSize));
+
+    private List<LocalPlaylistTrack> PagedTracks =>
+        _libraryViewMode == "SUBFOLDERS"
+            ? _dbPagedTracks
+            : FilteredQueueTracks.Skip((CurrentPage - 1) * PageSize).Take(PageSize).ToList();
+
+    private void ToggleTrackSelection(string id) {
+        if (SelectedTrackIds.Contains(id)) {
+            SelectedTrackIds.Remove(id);
+        } else {
+            SelectedTrackIds.Add(id);
+        }
+    }
+
+    private void SelectAllVisible() {
+        foreach (var t in PagedTracks) {
+            SelectedTrackIds.Add(t.Id);
+        }
+    }
+
+    private void ClearSelection() {
+        SelectedTrackIds.Clear();
+    }
+
+    private void EnqueueSelectedTracks() {
+        var toEnqueue = _dbPagedTracks.Where(t => SelectedTrackIds.Contains(t.Id)).ToList();
+        if (toEnqueue.Count > 0) {
+            CurrentPlayer.EnqueueTracks(toEnqueue);
+            ShowToast($"✓ Added {toEnqueue.Count} tracks to {CurrentStation.Config.Name} queue.");
+            SelectedTrackIds.Clear();
+        }
+    }
+
+    private void EnqueueSingleTrack(LocalPlaylistTrack track) {
+        CurrentPlayer.EnqueueTracks(new[] { track });
+        ShowToast($"✓ Added '{track.Title}' to {CurrentStation.Config.Name} queue.");
+    }
+
+    private void RemoveSelectedTracks() {
+        var toRemove = CurrentPlayer.Playlist.Where(t => SelectedTrackIds.Contains(t.Id)).ToList();
+        foreach (var t in toRemove) {
+            CurrentPlayer.RemoveTrack(t);
+        }
+        SelectedTrackIds.Clear();
+        ShowToast($"Removed {toRemove.Count} tracks from active queue.");
+    }
+
+    private void RemoveSingleTrack(LocalPlaylistTrack track) {
+        CurrentPlayer.RemoveTrack(track);
+        SelectedTrackIds.Remove(track.Id);
+    }
+
+    private void ClearEntirePlaylist() {
+        CurrentPlayer.ClearPlaylist();
+        SelectedTrackIds.Clear();
+        StopAudition();
+        ShowToast("Cleared active station playlist.");
+    }
+
+    private void PlayTrackDirectly(LocalPlaylistTrack track) {
+        var existing = CurrentPlayer.Playlist.FirstOrDefault(t => t.Id == track.Id || string.Equals(t.FilePath, track.FilePath, StringComparison.OrdinalIgnoreCase));
+        if (existing == null) {
+            CurrentPlayer.EnqueueTracks(new[] { track });
+            existing = track;
+        }
+        CurrentPlayer.PlayTrack(existing);
+    }
+
+    private void PlayFirstSelected() {
+        var source = _libraryViewMode == "SUBFOLDERS" ? _dbPagedTracks : CurrentPlayer.Playlist;
+        var first = source.FirstOrDefault(t => SelectedTrackIds.Contains(t.Id));
+        if (first != null) {
+            PlayTrackDirectly(first);
+        }
+    }
+
+    private void SwitchStation(string stationId) {
+        SelectedStationId = stationId;
+        ProfileManager.CurrentProfile.ActiveStationId = stationId;
+        ProfileManager.SaveProfile(ProfileManager.CurrentProfile);
+        CurrentPage = 1;
+        SelectedTrackIds.Clear();
+        StateHasChanged();
+    }
+
+    private void OnStationChanged(ChangeEventArgs e) {
+        string? newId = e.Value?.ToString();
+        if (!string.IsNullOrEmpty(newId)) {
+            SwitchStation(newId);
+        }
+    }
+
+    /* ==========================================================================
+       Audition Engine (Private Headphone Cue Output)
+       ========================================================================== */
+
+    private void ToggleAuditionTrack(LocalPlaylistTrack track) {
+        if (_auditionTrackId == track.Id) {
+            StopAudition();
+        } else {
+            StartAudition(track);
+        }
+    }
+
+    private void StartAudition(LocalPlaylistTrack track) {
+        StopAudition();
+        if (string.IsNullOrEmpty(track.FilePath) || !File.Exists(track.FilePath)) return;
+
+        _audition.Volume = _auditionVolume;
+        if (_audition.Load(track.FilePath)) {
+            _auditionTrackId = track.Id;
+            _auditionDuration = _audition.Duration;
+            _auditionPosition = TimeSpan.Zero;
+            _isAuditionPlaying = true;
+            _auditionTimer?.Start();
+        } else {
+            Console.WriteLine("[StudioLibrary] Audition error: could not start playback (ffmpeg/pacat available?)");
+            StopAudition();
+        }
+    }
+
+    private void ToggleAuditionPlayPause() {
+        if (!_audition.HasTrack) return;
+        if (_audition.IsPlaying) _audition.Pause(); else _audition.Resume();
+        _isAuditionPlaying = _audition.IsPlaying;
+    }
+
+    private void StopAudition() {
+        _isAuditionPlaying = false;
+        _auditionTimer?.Stop();
+        _audition.Stop();
+        _auditionTrackId = null;
+        _auditionPosition = TimeSpan.Zero;
+        _auditionDuration = TimeSpan.Zero;
+    }
+
+    private void SeekAudition(TimeSpan target) {
+        if (!_audition.HasTrack) return;
+        if (target < TimeSpan.Zero) target = TimeSpan.Zero;
+        if (target > _auditionDuration) target = _auditionDuration;
+        _audition.Seek(target);
+        _isAuditionPlaying = _audition.IsPlaying;
+        _auditionPosition = target;
+    }
+
+    private void RewindAudition() => SeekAudition(_audition.Position - TimeSpan.FromSeconds(5));
+
+    private void ForwardAudition() => SeekAudition(_audition.Position + TimeSpan.FromSeconds(5));
+
+    private void OnAuditionSeek(ChangeEventArgs e) {
+        if (double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sec)) {
+            SeekAudition(TimeSpan.FromSeconds(sec));
+        }
+    }
+
+    private void OnAuditionVolumeChanged(ChangeEventArgs e) {
+        if (float.TryParse(e.Value?.ToString(), out float vol)) {
+            _auditionVolume = Math.Clamp(vol, 0f, 1f);
+            _audition.Volume = _auditionVolume;
+        }
+    }
+
+    /* ==========================================================================
+       General File & Dialog Operations
+       ========================================================================== */
+
+    private void OpenAddAudioFilesDialog() {
+        try {
+            var ofd = new Gasp.Linux.OpenFileDialog {
+                Title = "Add Audio Tracks to Library",
+                Filter = "All Audio Files (*.mp3;*.wav;*.m4a;*.aac;*.flac;*.wma;*.ogg)|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.wma;*.ogg|MP3 Audio (*.mp3)|*.mp3|FLAC Lossless (*.flac)|*.flac|WAV Audio (*.wav)|*.wav|M4A / AAC (*.m4a;*.aac)|*.m4a;*.aac|All Files (*.*)|*.*",
+                Multiselect = true
+            };
+            if (ofd.ShowDialog() == true && ofd.FileNames.Length > 0) {
+                CurrentPlayer.AddTracks(ofd.FileNames);
+                ShowToast($"Added {ofd.FileNames.Length} audio files to playlist.");
+            }
+        } catch (Exception ex) {
+            Console.WriteLine($"[StudioLibrary] Error adding files: {ex.Message}");
+        }
+    }
+
+    private void OpenLoadPlaylistDialog() {
+        try {
+            var ofd = new Gasp.Linux.OpenFileDialog {
+                Title = "Import Playlist",
+                Filter = "Playlist Files (*.m3u;*.m3u8;*.json)|*.m3u;*.m3u8;*.json|M3U Playlist (*.m3u)|*.m3u|M3U8 Playlist (*.m3u8)|*.m3u8|JSON Playlist (*.json)|*.json|All Files (*.*)|*.*",
+                InitialDirectory = LocalMusicPlayerService.GetPlaylistsDirectory()
+            };
+            if (ofd.ShowDialog() == true && !string.IsNullOrWhiteSpace(ofd.FileName)) {
+                CurrentPlayer.LoadPlaylist(ofd.FileName);
+                ShowToast($"Loaded playlist '{Path.GetFileName(ofd.FileName)}'.");
+            }
+        } catch (Exception ex) {
+            Console.WriteLine($"[StudioLibrary] Error importing playlist: {ex.Message}");
+        }
+    }
+
+    private void OpenSavePlaylistDialog() {
+        try {
+            var sfd = new Gasp.Linux.SaveFileDialog {
+                Title = "Save Library Playlist",
+                Filter = "M3U8 Playlist (*.m3u8)|*.m3u8|M3U Playlist (*.m3u)|*.m3u|JSON Playlist (*.json)|*.json",
+                InitialDirectory = LocalMusicPlayerService.GetPlaylistsDirectory(),
+                FileName = $"StationMix_{DateTime.Now:yyyyMMdd_HHmm}.m3u8"
+            };
+            if (sfd.ShowDialog() == true && !string.IsNullOrWhiteSpace(sfd.FileName)) {
+                CurrentPlayer.SavePlaylist(sfd.FileName);
+                _savedPlaylists = ScanSavedPlaylistsFast();
+                ShowToast($"Saved playlist to '{Path.GetFileName(sfd.FileName)}'.");
+            }
+        } catch (Exception ex) {
+            Console.WriteLine($"[StudioLibrary] Error saving playlist: {ex.Message}");
+        }
+    }
+
+    private void LoadSavedPlaylist(string playlistName) {
+        string dir = LocalMusicPlayerService.GetPlaylistsDirectory();
+        string path = Path.Combine(dir, playlistName);
+        if (File.Exists(path)) {
+            CurrentPlayer.LoadPlaylist(path);
+            ShowToast($"Loaded '{playlistName}' into {CurrentStation.Config.Name}.");
+        }
+    }
+
+    /* ==========================================================================
+       Helpers & Formatting
+       ========================================================================== */
+
+    private static string GetFolderName(string path) {
+        if (string.IsNullOrWhiteSpace(path)) return "Folder";
+        try {
+            string trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string name = Path.GetFileName(trimmed);
+            return string.IsNullOrEmpty(name) ? path : name;
+        } catch {
+            return path;
+        }
+    }
+
+    private static string GetFolderIcon(string path) {
+        if (path.StartsWith("G:\\", StringComparison.OrdinalIgnoreCase) || path.Contains("Google Drive", StringComparison.OrdinalIgnoreCase)) return "☁️";
+        if (path.StartsWith("P:\\", StringComparison.OrdinalIgnoreCase) || path.Contains("pCloud", StringComparison.OrdinalIgnoreCase)) return "☁️";
+        if (path.Contains("OneDrive", StringComparison.OrdinalIgnoreCase)) return "☁️";
+        if (path.Contains("Dropbox", StringComparison.OrdinalIgnoreCase)) return "☁️";
+        return "📁";
+    }
+
+    private static bool IsCloudPath(string? path) {
+        if (string.IsNullOrEmpty(path)) return false;
+        return path.StartsWith("G:\\", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWith("P:\\", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("Google Drive", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("pCloud", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("OneDrive", StringComparison.OrdinalIgnoreCase) ||
+               path.Contains("Dropbox", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string GetFormatName(string? path) {
+        if (string.IsNullOrEmpty(path)) return "AUDIO";
+        string ext = Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
+        return string.IsNullOrEmpty(ext) ? "AUDIO" : ext;
+    }
+
+    private static string GetFormatClass(string? path) {
+        string name = GetFormatName(path).ToLowerInvariant();
+        return name switch {
+            "flac" => "flac",
+            "wav" => "wav",
+            "mp3" => "mp3",
+            _ => ""
+        };
+    }
+
+    private static string FormatTotalDuration(TimeSpan span) {
+        if (span.TotalHours >= 1) {
+            return $"{(int)span.TotalHours:D2}h {span.Minutes:D2}m {span.Seconds:D2}s";
+        }
+        return $"{span.Minutes:D2}m {span.Seconds:D2}s";
+    }
+
+    private async Task Close() {
+        StopAudition();
+        IsOpen = false;
+        await IsOpenChanged.InvokeAsync(false);
+    }
+
+    public void Dispose() {
+        StopAudition();
+        _auditionTimer?.Dispose();
+        _audition.Dispose();
+        _toastTimer?.Dispose();
+        LibraryScanner.ProgressChanged -= OnScannerProgressChanged;
+        LibraryScanner.ScanCompleted -= OnScannerCompleted;
+    }
 }

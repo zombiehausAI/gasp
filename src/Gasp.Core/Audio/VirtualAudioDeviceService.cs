@@ -122,5 +122,56 @@ namespace Gasp.Audio {
                 _gaspMicModuleId = null;
             }
         }
+
+        // ---- Compatibility surface used by the console UI (ported from Castium) ----
+
+        public bool IsVbCableInstalled(out string? deviceId, out string? deviceName) {
+            var sinks = LinuxAudioBackend.ListSinks();
+            var sink = sinks.FirstOrDefault(s => s.Name == VirtualSinkName);
+            deviceId = sink != null ? VirtualSinkName : null;
+            deviceName = sink != null ? (string.IsNullOrWhiteSpace(sink.Description) ? VirtualSinkName : sink.Description) : null;
+            return sink != null;
+        }
+
+        public bool IsVirtualDeviceInstalled(out string? deviceId, out string? deviceName) =>
+            IsVbCableInstalled(out deviceId, out deviceName);
+
+        public async Task<(bool Success, string Message, string? DeviceId)> InstallVirtualCableAsync() {
+            var result = await SetupVirtualAudioAsync();
+            return (result.Success, result.Message, result.Success ? VirtualSinkName : null);
+        }
+
+        public string? GetDefaultPlaybackDeviceId() {
+            string def = LinuxAudioBackend.GetDefaultSink();
+            return string.IsNullOrWhiteSpace(def) ? null : def;
+        }
+
+        public string? GetDefaultPlaybackDeviceName() {
+            string? id = GetDefaultPlaybackDeviceId();
+            if (id == null) return null;
+            var sink = LinuxAudioBackend.ListSinks().FirstOrDefault(s => s.Name == id);
+            return sink != null && !string.IsNullOrWhiteSpace(sink.Description) ? sink.Description : id;
+        }
+
+        public bool SetDefaultPlaybackDevice(string deviceId) => LinuxAudioBackend.SetDefaultSink(deviceId);
+
+        /// <summary>Opens the desktop's per-app volume / routing UI (pavucontrol or the system sound settings).</summary>
+        public void OpenAppVolumeSettings() {
+            foreach (var (tool, args) in new[] {
+                ("pavucontrol", new[] { "-t", "1" }),
+                ("pwvucontrol", Array.Empty<string>()),
+                ("gnome-control-center", new[] { "sound" }),
+                ("systemsettings", new[] { "kcm_pulseaudio" }),
+                ("kcmshell6", new[] { "kcm_pulseaudio" }) }) {
+                var exe = LinuxAudioBackend.FindTool(tool);
+                if (exe == null) continue;
+                try {
+                    var psi = new System.Diagnostics.ProcessStartInfo { FileName = exe, UseShellExecute = false };
+                    foreach (var a in args) psi.ArgumentList.Add(a);
+                    System.Diagnostics.Process.Start(psi);
+                    return;
+                } catch { }
+            }
+        }
     }
 }

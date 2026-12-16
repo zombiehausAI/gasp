@@ -4,6 +4,7 @@ using System.IO;
 namespace Gasp.Encoding {
     public interface IFFmpegService {
         bool IsInstalled { get; }
+        string GetPackageInstallCommand();
         string? ExecutablePath { get; }
         bool CheckInstallation();
         string GetInstallCommand();
@@ -18,6 +19,16 @@ namespace Gasp.Encoding {
 
         public FFmpegService() {
             CheckInstallation();
+        }
+
+        /// <summary>Single install command for the detected distro package manager.</summary>
+        public string GetPackageInstallCommand() {
+            bool Has(string t) => Gasp.Linux.LinuxAudioBackend.FindTool(t) != null;
+            if (Has("zypper")) return "sudo zypper install -y ffmpeg";
+            if (Has("apt-get")) return "sudo apt-get update && sudo apt-get install -y ffmpeg";
+            if (Has("dnf")) return "sudo dnf install -y ffmpeg";
+            if (Has("pacman")) return "sudo pacman -S --needed ffmpeg";
+            return "Install ffmpeg with your distribution's package manager";
         }
 
         public string GetInstallCommand() =>

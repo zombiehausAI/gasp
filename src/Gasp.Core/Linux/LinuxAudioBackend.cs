@@ -224,7 +224,20 @@ namespace Gasp.Linux {
                 CreateNoWindow = true
             };
 
-            return Process.Start(psi);
+            return StartDrainingStderr(psi);
+        }
+
+        /// <summary>
+        /// Starts a process whose stderr is redirected and always drained. An unread stderr pipe fills up
+        /// (64 KiB) and then blocks the child, which freezes audio capture/playback mid-stream.
+        /// </summary>
+        private static Process? StartDrainingStderr(ProcessStartInfo psi) {
+            var proc = Process.Start(psi);
+            if (proc != null && psi.RedirectStandardError) {
+                proc.ErrorDataReceived += static (_, _) => { };
+                proc.BeginErrorReadLine();
+            }
+            return proc;
         }
 
         public static Process? StartPacat(string? deviceName, int sampleRate = 44100, int channels = 2, string streamName = "gasp") {
@@ -243,7 +256,7 @@ namespace Gasp.Linux {
                 CreateNoWindow = true
             };
 
-            return Process.Start(psi);
+            return StartDrainingStderr(psi);
         }
     }
 }
