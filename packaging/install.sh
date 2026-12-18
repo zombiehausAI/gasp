@@ -111,16 +111,16 @@ check_deps() {
 
 download() { # url dest
     if have curl; then
-        curl -fL --progress-bar -o "$2" "$1"
+        curl -fL --retry 5 --retry-delay 2 --retry-connrefused --progress-bar -o "$2" "$1"
     elif have wget; then
-        wget --progress=bar:force -O "$2" "$1"
+        wget --tries=5 --waitretry=2 --progress=bar:force -O "$2" "$1"
     else
         die "Need curl or wget to download releases."
     fi
 }
 
 fetch_text() { # url
-    if have curl; then curl -fsSL "$1"; elif have wget; then wget -qO- "$1"; else die "Need curl or wget."; fi
+    if have curl; then curl -fsSL --retry 3 --retry-delay 2 --retry-connrefused "$1"; elif have wget; then wget -q --tries=3 -O - "$1"; else die "Need curl or wget."; fi
 }
 
 latest_tag() {
