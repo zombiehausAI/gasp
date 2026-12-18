@@ -1,5 +1,6 @@
 @using Gasp.Updates
 @inject UpdateCoordinator Updates
+@inject AppRestartService Restarter
 @implements IDisposable
 
 @if (Updates.NotificationVisible && Updates.Available != null) {
@@ -22,9 +23,13 @@
                 <progress style="flex: 1; height: 10px;"></progress>
                 break;
             case UpdatePhase.Installed:
-                <span>✅ v@(rel.LatestVersion) installed. Restart gasp when convenient to start using it.</span>
+                <span>✅ v@(rel.LatestVersion) installed. Restart gasp to start using it.</span>
                 <span style="flex: 1;"></span>
-                <button class="gasp-btn-secondary" style="padding: 4px 14px;" @onclick="Updates.Defer">Dismiss</button>
+                @if (!string.IsNullOrEmpty(_restartError)) {
+                    <span style="color: #ff7a7a;">@_restartError</span>
+                }
+                <button class="gasp-btn-primary" style="padding: 4px 14px;" @onclick="RestartNow">Restart now</button>
+                <button class="gasp-btn-secondary" style="padding: 4px 14px;" @onclick="Updates.Defer">Later</button>
                 break;
             case UpdatePhase.Failed:
                 <span style="color: #ff7a7a;">Update to v@(rel.LatestVersion) failed: @Updates.Error</span>
@@ -40,6 +45,12 @@
     protected override void OnInitialized() {
         Updates.Changed += OnChanged;
         Updates.StartBackgroundChecks();
+    }
+
+    private string? _restartError;
+
+    private void RestartNow() {
+        _restartError = Restarter.Restart();
     }
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);

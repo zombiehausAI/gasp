@@ -46,6 +46,12 @@ namespace Gasp.App {
                 .SetLogVerbosity(0)
                 .SetUseOsDefaultLocation(true);
 
+            app.Services.GetRequiredService<Gasp.Updates.AppRestartService>().QuitAction = () => {
+                try {
+                    app.MainWindow.Close();
+                } catch { }
+            };
+
             using var tray = new LinuxTrayService();
             tray.ShowRequested += () => {
                 try {

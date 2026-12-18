@@ -1701,7 +1701,13 @@
     private string NewTrackArtist = "";
     private string NewTrackDuration = "03:45";
 
+    private void OnAiSpeakFailed(string reason) {
+        _aiStatusNotice = "⚠ " + reason;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     protected override void OnInitialized() {
+        AiHost.SpeakFailed += OnAiSpeakFailed;
         RefreshProfileList();
         RefreshWindows();
         Devices = MicService.GetDevices();
@@ -3926,6 +3932,7 @@
     }
 
     public void Dispose() {
+        AiHost.SpeakFailed -= OnAiSpeakFailed;
         StationManager.StationsChanged -= OnStationsChanged;
         Hub.BroadcastingStateChanged -= OnHubBroadcastingStateChanged;
         MetadataService.MetadataChanged -= OnMetadataReceived;
@@ -7614,7 +7621,7 @@
                             StateHasChanged();
                             string s = await AiHost.Brain.GenerateLinerAsync(ctx);
                             _customAiLinerText = s;
-                            _aiStatusNotice = $"Speaking live: \"{s}\"";
+                            _aiStatusNotice = $"Speaking live: \"{s}\"" + (AiHost.Brain.LastFallbackReason != null ? $"  ({AiHost.Brain.LastFallbackReason})" : "");
                             _ = AiHost.SpeakOnAirAsync(s);
                             StateHasChanged();
                         })" title="1-Click Instant Trigger: Generate and speak live banter right now on air">

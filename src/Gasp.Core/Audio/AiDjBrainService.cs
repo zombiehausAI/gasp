@@ -83,6 +83,9 @@ namespace Gasp.Audio {
         public bool IsGenerating { get; private set; } = false;
         public string LastGeneratedLiner { get; private set; } = string.Empty;
 
+        /// <summary>Why the last generation fell back to a template (null if the chosen provider answered).</summary>
+        public string? LastFallbackReason { get; private set; }
+
         public AiDjBrainService() {
             string baseDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -155,6 +158,7 @@ namespace Gasp.Audio {
         public async Task<string> GenerateLinerAsync(StationBroadcastContext context) {
             IsGenerating = true;
             string liner = string.Empty;
+            LastFallbackReason = null;
 
             try {
                 switch (Config.Provider) {
@@ -167,11 +171,18 @@ namespace Gasp.Audio {
                         break;
                 }
 
+                liner = SanitizeScript(liner);
                 if (string.IsNullOrWhiteSpace(liner)) {
+                    if (Config.Provider != DjBrainProvider.SmartTemplates) {
+                        LastFallbackReason = Config.Provider == DjBrainProvider.OllamaLocal
+                            ? $"Ollama ({Config.OllamaModel}) gave no usable answer; used a template."
+                            : "Cloud AI gave no usable answer (check API key/endpoint); used a template.";
+                    }
                     liner = GenerateSmartTemplate(context);
                 }
             } catch (Exception ex) {
                 Console.WriteLine($"[AiDjBrainService] AI generation fallback: {ex.Message}");
+                LastFallbackReason = $"AI provider error ({ex.Message}); used a template.";
                 liner = GenerateSmartTemplate(context);
             } finally {
                 IsGenerating = false;
@@ -189,6 +200,9 @@ namespace Gasp.Audio {
                 model = string.IsNullOrWhiteSpace(Config.OllamaModel) ? "llama3:latest" : Config.OllamaModel,
                 prompt = prompt,
                 stream = false,
+                // Reasoning models (qwen3, deepseek-r1, ...) otherwise spend the whole token budget "thinking"
+                // and return their chain of thought as the answer, which would then be read out on air.
+                think = false,
                 options = new {
                     temperature = 0.7,
                     num_predict = 60
@@ -311,10 +325,17 @@ namespace Gasp.Audio {
             };
         }
 
-        private static string SanitizeScript(string raw) {
+        public static string SanitizeScript(string raw) {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
 
             string cleaned = raw.Trim();
+            // Reasoning models may leak their chain of thought: drop <think> blocks, and reject answers that are
+            // clearly reasoning dumps rather than a line to speak.
+            cleaned = Regex.Replace(cleaned, @"<think>.*?</think>", "", RegexOptions.Singleline | RegexOptions.IgnoreCase).Trim();
+            if (Regex.IsMatch(cleaned, @"^\s*(Thinking Process|Thinking|Reasoning|Analysis|Okay, (let me|the user)|Let me)", RegexOptions.IgnoreCase) ||
+                cleaned.Contains("<think>", StringComparison.OrdinalIgnoreCase)) {
+                return string.Empty;
+            }
             // Remove markdown code blocks and asterisks
             cleaned = Regex.Replace(cleaned, @"```.*?```", "", RegexOptions.Singleline);
             cleaned = cleaned.Replace("**", "").Replace("*", "");

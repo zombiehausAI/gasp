@@ -107,6 +107,31 @@ if __name__ == '__main__':
 
         public bool IsPythonAvailable() => !string.IsNullOrEmpty(FindPythonPath());
 
+        /// <summary>True only when the model files exist AND the Python packages that run them are importable.</summary>
+        public bool IsSynthesisReady => IsEngineInstalled && PythonVenv.HasModules("kokoro_onnx", "soundfile");
+        public bool IsInstallingDeps { get; private set; }
+        public string DepsStatusMessage { get; private set; } = string.Empty;
+        public string? LastError { get; private set; }
+
+        /// <summary>Installs kokoro-onnx + soundfile into gasp's private Python environment (user folder, no root).</summary>
+        public async Task<bool> InstallPythonDepsAsync() {
+            if (IsInstallingDeps) return false;
+            IsInstallingDeps = true;
+            DepsStatusMessage = "Starting...";
+            OnStatusChanged?.Invoke();
+            try {
+                var (ok, msg) = await PythonVenv.InstallAsync(new[] { "kokoro-onnx", "soundfile" }, line => {
+                    DepsStatusMessage = line;
+                    OnStatusChanged?.Invoke();
+                });
+                DepsStatusMessage = ok ? "Voice engine installed." : msg;
+                return ok;
+            } finally {
+                IsInstallingDeps = false;
+                OnStatusChanged?.Invoke();
+            }
+        }
+
         public async Task<bool> DownloadEngineAsync() {
             if (IsDownloading) return false;
 
@@ -201,7 +226,14 @@ if __name__ == '__main__':
             if (!IsEngineInstalled) return null;
 
             string? pythonPath = FindPythonPath();
-            if (string.IsNullOrEmpty(pythonPath)) return null;
+            if (string.IsNullOrEmpty(pythonPath)) {
+                LastError = "Python 3 was not found.";
+                return null;
+            }
+            if (!PythonVenv.HasModules("kokoro_onnx", "soundfile")) {
+                LastError = "Kokoro's Python packages are not installed.";
+                return null;
+            }
 
             string tempTxt = Path.Combine(Path.GetTempPath(), $"kokoro_in_{Guid.NewGuid():N}.txt");
             string tempWav = Path.Combine(Path.GetTempPath(), $"kokoro_out_{Guid.NewGuid():N}.wav");
@@ -223,13 +255,20 @@ if __name__ == '__main__':
                 using var process = Process.Start(psi);
                 if (process == null) return null;
 
+                var stderrTask = process.StandardError.ReadToEndAsync();
+                var stdoutTask = process.StandardOutput.ReadToEndAsync();
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
                 await process.WaitForExitAsync(cts.Token);
+                string stderr = await stderrTask;
+                await stdoutTask;
 
                 if (process.ExitCode == 0 && File.Exists(tempWav) && new FileInfo(tempWav).Length > 0) {
+                    LastError = null;
                     return ResampleWavTo44100StereoPcm16(tempWav);
                 }
+                LastError = "Kokoro failed: " + (string.IsNullOrWhiteSpace(stderr) ? $"exit code {process.ExitCode}" : stderr.Trim().Split('\n')[^1]);
             } catch (Exception ex) {
+                LastError = "Kokoro error: " + ex.Message;
                 Console.WriteLine($"[KokoroVoiceService] Synthesis error: {ex.Message}");
             } finally {
                 try { if (File.Exists(tempTxt)) File.Delete(tempTxt); } catch { }
@@ -239,25 +278,7 @@ if __name__ == '__main__':
             return null;
         }
 
-        private static string? FindPythonPath() {
-            var localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var pythonRoot = Path.Combine(localApp, "Programs", "Python");
-            if (Directory.Exists(pythonRoot)) {
-                foreach (var pyDir in Directory.GetDirectories(pythonRoot)) {
-                    var candidate = Path.Combine(pyDir, "python.exe");
-                    if (File.Exists(candidate)) return candidate;
-                }
-            }
-
-            var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-            var paths = pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-            foreach (var dir in paths) {
-                var candidate = Path.Combine(dir, "python.exe");
-                if (File.Exists(candidate)) return candidate;
-            }
-
-            return "python";
-        }
+        private static string? FindPythonPath() => PythonVenv.FindPython();
 
         private static byte[] ResampleWavTo44100StereoPcm16(string wavFilePath) {
             return LinuxPcmDecoder.DecodeFileToPcm44100Stereo(wavFilePath);

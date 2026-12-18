@@ -242,7 +242,10 @@ namespace Gasp.Audio {
             if (model == null) return null;
 
             string? piperPath = FindPiperExecutable();
-            if (string.IsNullOrEmpty(piperPath)) return null;
+            if (string.IsNullOrEmpty(piperPath)) {
+                LastError = "Piper is not installed.";
+                return null;
+            }
 
             string tempTxt = Path.Combine(Path.GetTempPath(), $"piper_in_{Guid.NewGuid():N}.txt");
             string tempWav = Path.Combine(Path.GetTempPath(), $"piper_out_{Guid.NewGuid():N}.wav");
@@ -264,13 +267,20 @@ namespace Gasp.Audio {
                 using var process = Process.Start(psi);
                 if (process == null) return null;
 
+                var stderrTask = process.StandardError.ReadToEndAsync();
+                var stdoutTask = process.StandardOutput.ReadToEndAsync();
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
                 await process.WaitForExitAsync(cts.Token);
+                string stderr = await stderrTask;
+                await stdoutTask;
 
                 if (process.ExitCode == 0 && File.Exists(tempWav) && new FileInfo(tempWav).Length > 0) {
+                    LastError = null;
                     return ResampleWavTo44100StereoPcm16(tempWav);
                 }
+                LastError = "Piper failed: " + (string.IsNullOrWhiteSpace(stderr) ? $"exit code {process.ExitCode}" : stderr.Trim().Split('\n')[^1]);
             } catch (Exception ex) {
+                LastError = "Piper error: " + ex.Message;
                 Console.WriteLine($"[PiperVoiceService] Synthesis error: {ex.Message}");
             } finally {
                 try { if (File.Exists(tempTxt)) File.Delete(tempTxt); } catch { }
@@ -280,26 +290,39 @@ namespace Gasp.Audio {
             return null;
         }
 
+        /// <summary>Piper from gasp's private venv first, then PATH / ~/.local/bin. Null when not installed.</summary>
         private static string? FindPiperExecutable() {
-            var localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var pythonRoot = Path.Combine(localApp, "Programs", "Python");
-            if (Directory.Exists(pythonRoot)) {
-                foreach (var pyDir in Directory.GetDirectories(pythonRoot)) {
-                    var candidate = Path.Combine(pyDir, "Scripts", "piper.exe");
-                    if (File.Exists(candidate)) return candidate;
-                }
-            }
+            string venvPiper = PythonVenv.VenvBin("piper");
+            if (File.Exists(venvPiper)) return venvPiper;
 
-            var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-            var paths = pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-            foreach (var dir in paths) {
-                var candidate = Path.Combine(dir, "piper.exe");
-                if (File.Exists(candidate)) return candidate;
-                var candidateNoExt = Path.Combine(dir, "piper");
-                if (File.Exists(candidateNoExt)) return candidateNoExt;
-            }
+            string userBin = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "piper");
+            if (File.Exists(userBin)) return userBin;
 
-            return "piper";
+            return Gasp.Linux.LinuxAudioBackend.FindTool("piper");
+        }
+
+        public bool IsEngineReady => FindPiperExecutable() != null;
+        public bool IsInstallingEngine { get; private set; }
+        public string EngineStatusMessage { get; private set; } = string.Empty;
+        public string? LastError { get; private set; }
+
+        /// <summary>Installs piper-tts into gasp's private Python environment (user folder, no root).</summary>
+        public async Task<bool> InstallEngineAsync() {
+            if (IsInstallingEngine) return false;
+            IsInstallingEngine = true;
+            EngineStatusMessage = "Starting...";
+            OnStatusChanged?.Invoke();
+            try {
+                var (ok, msg) = await PythonVenv.InstallAsync(new[] { "piper-tts" }, line => {
+                    EngineStatusMessage = line;
+                    OnStatusChanged?.Invoke();
+                });
+                EngineStatusMessage = ok ? "Voice engine installed." : msg;
+                return ok;
+            } finally {
+                IsInstallingEngine = false;
+                OnStatusChanged?.Invoke();
+            }
         }
 
         private static byte[] ResampleWavTo44100StereoPcm16(string wavFilePath) {

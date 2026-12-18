@@ -127,6 +127,12 @@ namespace Gasp.Audio {
         public bool IsSpeaking { get; private set; } = false;
         public string LastSpokenText { get; private set; } = string.Empty;
 
+        /// <summary>Why the last SpeakOnAirAsync produced no audio (null if it succeeded).</summary>
+        public string? LastSpeakError { get; private set; }
+
+        /// <summary>Raised with a human-readable reason whenever the DJ could not speak.</summary>
+        public event Action<string>? SpeakFailed;
+
         public AiDjBrainService Brain { get; }
         public VoiceProfileManager ProfileManager { get; }
         public PiperVoiceService PiperService { get; }
@@ -368,6 +374,7 @@ namespace Gasp.Audio {
 
             IsSpeaking = true;
             LastSpokenText = textToSpeak;
+            LastSpeakError = null;
 
             string conditionedText = ConditionScriptForRadio(textToSpeak);
 
@@ -413,7 +420,15 @@ namespace Gasp.Audio {
                     }
                 }
 
-                // Final graceful fallback to Windows Desktop SAPI 5 if offline and no neural model downloaded
+                // Local Kokoro, if its engine is installed
+                if ((pcmBytes == null || pcmBytes.Length == 0) && KokoroService.IsSynthesisReady) {
+                    var kv = KokoroService.AvailableVoices.FirstOrDefault();
+                    if (kv != null) {
+                        pcmBytes = await KokoroService.SynthesizeSpeechAsync(conditionedText, kv.Id, 1.0f);
+                    }
+                }
+
+                // Last resort: espeak-ng / espeak if installed
                 if (pcmBytes == null || pcmBytes.Length == 0) {
                     pcmBytes = await Task.Run(() => SynthesizeWithSapi(conditionedText));
                 }
@@ -422,13 +437,28 @@ namespace Gasp.Audio {
                     _mixer.PlayVoiceTrack(pcmBytes);
                     return true;
                 }
+
+                LastSpeakError = BuildNoVoiceMessage();
+                SpeakFailed?.Invoke(LastSpeakError);
             } catch (Exception ex) {
+                LastSpeakError = "Voice synthesis error: " + ex.Message;
+                SpeakFailed?.Invoke(LastSpeakError);
                 Console.WriteLine($"[AiCoHostService] Voice synthesis error: {ex.Message}");
             } finally {
                 IsSpeaking = false;
             }
 
             return false;
+        }
+
+        /// <summary>A specific, actionable reason nothing could be spoken.</summary>
+        private string BuildNoVoiceMessage() {
+            string? detail = KokoroService.LastError ?? PiperService.LastError;
+            bool hasModels = PiperService.Models.Any(m => m.IsDownloaded) || KokoroService.IsEngineInstalled;
+            string msg = hasModels
+                ? "No voice engine is installed, so nothing could be spoken. Open Settings → AI & LLM and click \"Install voice engine\" under Piper or Kokoro."
+                : "No voice is available. Open Settings → AI & LLM, download a Piper or Kokoro voice and install its engine.";
+            return string.IsNullOrWhiteSpace(detail) ? msg : msg + " (" + detail + ")";
         }
 
         private async Task<byte[]?> SynthesizeClonedAudioAsync(string text, CustomVoiceProfile profile) {

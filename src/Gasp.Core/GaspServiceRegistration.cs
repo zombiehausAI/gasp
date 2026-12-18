@@ -92,6 +92,7 @@ namespace Gasp {
             // Updates
             services.AddSingleton<IUpdateService, UpdateService>();
             services.AddSingleton<UpdateCoordinator>();
+            services.AddSingleton<AppRestartService>();
 
             // Plugins
             services.AddSingleton<PluginLoader>();

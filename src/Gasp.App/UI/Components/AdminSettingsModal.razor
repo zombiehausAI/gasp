@@ -5,6 +5,7 @@
 @inject IProfileManager ProfileManager
 @inject IUpdateService UpdateService
 @inject UpdateCoordinator Updates
+@inject AppRestartService Restarter
 @inject VirtualAudioDeviceService VirtualDeviceService
 @inject AiDjBrainService BrainService
 @inject PiperVoiceService PiperService
@@ -244,6 +245,29 @@
                             </label>
                         </div>
 
+                        @if (!PiperService.IsEngineReady) {
+                            <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                                <div style="font-size: 10px; color: #fbbf24;">
+                                    The Piper engine is not installed, so downloaded voices cannot speak yet.
+                                    It installs privately into <code>~/.gasp/engines</code> (no root needed).
+                                    @if (PiperService.IsInstallingEngine || !string.IsNullOrEmpty(PiperService.EngineStatusMessage)) {
+                                        <div style="margin-top: 4px; color: @(PiperService.IsInstallingEngine ? "#38bdf8" : "#f87171");">@PiperService.EngineStatusMessage</div>
+                                    }
+                                </div>
+                                @if (PiperService.IsInstallingEngine) {
+                                    <span style="font-size: 10px; color: #38bdf8; white-space: nowrap;">Installing...</span>
+                                } else {
+                                    <button class="gasp-btn-primary" style="font-size: 10px; padding: 5px 12px; white-space: nowrap; background: #2563eb; border-color: #2563eb;"
+                                            disabled="@(!KokoroService.IsPythonAvailable())"
+                                            @onclick="@(async () => { await PiperService.InstallEngineAsync(); })">
+                                        Install voice engine
+                                    </button>
+                                }
+                            </div>
+                        } else {
+                            <div style="font-size: 10px; color: #10b981; margin-bottom: 8px; font-weight: 600;">✓ Piper engine installed</div>
+                        }
+
                         <div style="display: flex; flex-direction: column; gap: 8px;">
                             @foreach (var model in PiperService.Models) {
                                 <div style="background: #141822; border: 1px solid @(model.IsDownloaded ? "#059669" : "#212836"); border-radius: 6px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: center;">
@@ -251,9 +275,13 @@
                                         <div style="display: flex; align-items: center; gap: 6px;">
                                             <span style="font-size: 12px; font-weight: 700; color: #f1f5f9;">@model.Name</span>
                                             <span style="font-size: 9px; padding: 1px 5px; border-radius: 4px; background: #1e293b; color: #94a3b8;">@model.Gender</span>
-                                            @if (model.IsDownloaded) {
+                                            @if (model.IsDownloaded && PiperService.IsEngineReady) {
                                                 <span style="font-size: 9px; padding: 1px 5px; border-radius: 4px; background: rgba(16, 185, 129, 0.2); color: #34d399; font-weight: 700;">
                                                     ✓ Ready for On-Air
+                                                </span>
+                                            } else if (model.IsDownloaded) {
+                                                <span style="font-size: 9px; padding: 1px 5px; border-radius: 4px; background: rgba(245, 158, 11, 0.2); color: #fbbf24; font-weight: 700;">
+                                                    Downloaded, engine needed
                                                 </span>
                                             }
                                         </div>
@@ -307,18 +335,43 @@
                                     State-of-the-art open-source text-to-speech with natural vocal inflection and human warmth. Runs locally on standard Intel/AMD CPUs.
                                 </div>
                             </div>
-                            <span style="font-size: 10px; color: @(KokoroService.IsPythonAvailable() ? "#10b981" : "#f59e0b"); font-weight: 600;">
-                                @(KokoroService.IsPythonAvailable() ? "✓ Python Ready" : "ℹ️ Python Optional")
+                            <span style="font-size: 10px; color: @(KokoroService.IsSynthesisReady ? "#10b981" : "#f59e0b"); font-weight: 600; text-align: right;">
+                                @(KokoroService.IsSynthesisReady ? "✓ Engine ready" : (KokoroService.IsPythonAvailable() ? "⚠ Engine not installed" : "⚠ Python 3 not found"))
                             </span>
                         </div>
+
+                        @if (KokoroService.IsEngineInstalled && !KokoroService.IsSynthesisReady) {
+                            <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                                <div style="font-size: 10px; color: #fbbf24;">
+                                    The voice files are downloaded, but the Python engine that runs them is not installed, so Kokoro cannot speak yet.
+                                    It installs privately into <code>~/.gasp/engines</code> (about 200 MB, no root needed).
+                                    @if (KokoroService.IsInstallingDeps || !string.IsNullOrEmpty(KokoroService.DepsStatusMessage)) {
+                                        <div style="margin-top: 4px; color: @(KokoroService.IsInstallingDeps ? "#38bdf8" : "#f87171");">@KokoroService.DepsStatusMessage</div>
+                                    }
+                                </div>
+                                @if (KokoroService.IsInstallingDeps) {
+                                    <span style="font-size: 10px; color: #38bdf8; white-space: nowrap;">Installing...</span>
+                                } else {
+                                    <button class="gasp-btn-primary" style="font-size: 10px; padding: 5px 12px; white-space: nowrap; background: #d97706; border-color: #d97706;"
+                                            disabled="@(!KokoroService.IsPythonAvailable())"
+                                            @onclick="@(async () => { await KokoroService.InstallPythonDepsAsync(); })">
+                                        Install voice engine
+                                    </button>
+                                }
+                            </div>
+                        }
 
                         <div style="background: #141822; border: 1px solid @(KokoroService.IsEngineInstalled ? "#059669" : "#212836"); border-radius: 6px; padding: 10px; display: flex; justify-content: space-between; align-items: center;">
                             <div>
                                 <div style="display: flex; align-items: center; gap: 6px;">
                                     <span style="font-size: 12px; font-weight: 700; color: #f1f5f9;">Kokoro-82M Voice Bank (7 Studio Personas)</span>
-                                    @if (KokoroService.IsEngineInstalled) {
+                                    @if (KokoroService.IsSynthesisReady) {
                                         <span style="font-size: 9px; padding: 1px 5px; border-radius: 4px; background: rgba(16, 185, 129, 0.2); color: #34d399; font-weight: 700;">
                                             ✓ Ready for On-Air
+                                        </span>
+                                    } else if (KokoroService.IsEngineInstalled) {
+                                        <span style="font-size: 9px; padding: 1px 5px; border-radius: 4px; background: rgba(245, 158, 11, 0.2); color: #fbbf24; font-weight: 700;">
+                                            Voices downloaded, engine needed
                                         </span>
                                     }
                                 </div>
@@ -397,6 +450,10 @@
                                 <div style="font-size: 12px; color: #ccc;">Installing…</div>
                             } else if (Updates.Phase == UpdatePhase.Installed) {
                                 <div style="margin-top: 8px; font-size: 12px; color: #44ff44;">Installed. Restart gasp to start using it.</div>
+                                @if (!string.IsNullOrEmpty(_restartError)) {
+                                    <div style="margin-top: 6px; font-size: 12px; color: #ff7a7a;">@_restartError</div>
+                                }
+                                <button class="gasp-btn-primary" style="margin-top: 8px; padding: 6px 14px;" @onclick="RestartNow">Restart now</button>
                             } else {
                                 @if (Updates.Phase == UpdatePhase.Failed) {
                                     <div style="margin-top: 6px; font-size: 12px; color: #ff7a7a;">@Updates.Error</div>
@@ -529,6 +586,12 @@
 
     private void SaveSettings() {
         ProfileManager.SaveProfile(ProfileManager.CurrentProfile);
+    }
+
+    private string? _restartError;
+
+    private void RestartNow() {
+        _restartError = Restarter.Restart();
     }
 
     private async Task CheckForUpdates() {
