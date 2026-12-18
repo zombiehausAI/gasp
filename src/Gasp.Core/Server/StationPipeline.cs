@@ -26,6 +26,11 @@ namespace Gasp.Server {
         public IMetadataService? MetadataService { get; private set; }
         public LocalMusicPlayerService Player { get; }
 
+        // The primary station records through the same capture object the console window controls, and falls
+        // back to the profile's capture settings, exactly like the console does when it owns the broadcast.
+        private readonly ProcessLoopbackCapture? _sharedCapture;
+        private readonly Func<CaptureSource?>? _profileSource;
+
         public bool IsPrimary { get; }
         private bool _isLive = false;
         public bool IsLive => IsPrimary ? Hub.IsBroadcasting : _isLive;
@@ -44,9 +49,12 @@ namespace Gasp.Server {
             ILiveChatService? primaryChatService = null,
             SongRequestController? primaryRequestController = null,
             ISongReactionService? primaryReactionService = null,
-            ISongHistoryService? primaryHistoryService = null) {
+            ISongHistoryService? primaryHistoryService = null,
+            ProcessLoopbackCapture? primaryCapture = null,
+            Func<CaptureSource?>? profileSource = null) {
             Config = config ?? throw new ArgumentNullException(nameof(config));
             IsPrimary = (primaryHub != null);
+            if (IsPrimary) { _sharedCapture = primaryCapture; _profileSource = profileSource; }
             Hub = primaryHub ?? new BroadcastHub();
             Mixer = (IsPrimary && primaryMixer != null) ? primaryMixer : new AudioDuckingMixer();
             Transcoder = (IsPrimary && primaryTranscoder != null) ? primaryTranscoder : new MultiFormatTranscoder();
@@ -122,6 +130,46 @@ namespace Gasp.Server {
             }
         }
 
+        /// <summary>
+        /// Chooses what to record for a station. A station with its own target or device uses that; otherwise the
+        /// primary station follows the profile's selection (the app and capture device chosen in the console),
+        /// which is what the console itself records when it runs the broadcast.
+        /// </summary>
+        public static (uint ProcessId, string? DeviceId) ResolveCaptureSource(
+            StationConfig config, CaptureSource? profile, Func<string, uint> findProcessId) {
+
+            if (config.SourceType == AudioSourceType.AudioDevice && !string.IsNullOrEmpty(config.CaptureDeviceId))
+                return (0, config.CaptureDeviceId);
+
+            uint pid = (uint)Math.Max(0, config.TargetProcessId);
+            if (pid == 0 && !string.IsNullOrWhiteSpace(config.TargetProcessName))
+                pid = findProcessId(config.TargetProcessName);
+            if (config.SourceType == AudioSourceType.ProcessLoopback && (pid != 0 || !string.IsNullOrWhiteSpace(config.TargetProcessName)))
+                return (pid, null);
+
+            // The station names no source of its own.
+            if (profile != null) {
+                string? device = string.IsNullOrWhiteSpace(profile.DeviceId) ? null : profile.DeviceId;
+                string? app = profile.ProcessName?.Trim();
+                bool hasApp = !string.IsNullOrEmpty(app) && !string.Equals(app, "System Audio", StringComparison.OrdinalIgnoreCase);
+                uint appPid = hasApp ? findProcessId(app!) : 0;
+                if (device != null || appPid != 0) return (appPid, device);
+            }
+            return (0, null);
+        }
+
+        /// <summary>Linux process names are case-sensitive to the OS but not to people: "Spotify" must find "spotify".</summary>
+        public static uint FindProcessId(string name) {
+            string clean = name.Replace(".exe", "", StringComparison.OrdinalIgnoreCase).Trim();
+            try {
+                foreach (var p in System.Diagnostics.Process.GetProcesses()) {
+                    try { if (string.Equals(p.ProcessName, clean, StringComparison.OrdinalIgnoreCase)) return (uint)p.Id; } catch { }
+                    finally { p.Dispose(); }
+                }
+            } catch { }
+            return 0;
+        }
+
         public void StartBroadcast(MicrophoneCaptureService? sharedMic = null, LocalMusicPlayerService? localPlayer = null) {
             lock (_stateLock) {
                 if (IsLive) return;
@@ -137,30 +185,18 @@ namespace Gasp.Server {
                 try {
                     ChannelReader<byte[]>? appAudioStream = null;
 
+                    // The local player (CH3) is always part of the mix; the built-in-player source also starts it.
+                    var activePlayer = localPlayer ?? Player;
+                    Mixer.LocalMusicAudioStream = activePlayer.MusicStream;
+
                     if (Config.SourceType == AudioSourceType.BuiltInPlayer) {
-                        var activePlayer = localPlayer ?? Player;
-                        Mixer.LocalMusicAudioStream = activePlayer.MusicStream;
                         if (!activePlayer.IsPlaying && activePlayer.Playlist.Count > 0) {
                             activePlayer.Play();
                         }
                     } else {
-                        Capture = new ProcessLoopbackCapture();
-                        if (Config.SourceType == AudioSourceType.ProcessLoopback) {
-                            uint targetPid = (uint)Config.TargetProcessId;
-                            if (targetPid == 0 && !string.IsNullOrWhiteSpace(Config.TargetProcessName)) {
-                                string cleanName = Config.TargetProcessName.Replace(".exe", "").Trim();
-                                var matchProc = System.Diagnostics.Process.GetProcessesByName(cleanName).FirstOrDefault();
-                                if (matchProc != null) {
-                                    targetPid = (uint)matchProc.Id;
-                                }
-                            }
-                            Capture.StartCapture(targetPid, null);
-                        } else if (Config.SourceType == AudioSourceType.AudioDevice && !string.IsNullOrEmpty(Config.CaptureDeviceId)) {
-                            Capture.StartCapture(0, Config.CaptureDeviceId);
-                        } else {
-                            // System mix loopback
-                            Capture.StartCapture(0, null);
-                        }
+                        Capture = _sharedCapture ?? new ProcessLoopbackCapture();
+                        var (targetPid, deviceId) = ResolveCaptureSource(Config, IsPrimary ? _profileSource?.Invoke() : null, FindProcessId);
+                        Capture.StartCapture(targetPid, deviceId);
                         appAudioStream = Capture.AudioStream;
                     }
 
@@ -245,7 +281,8 @@ namespace Gasp.Server {
                     Hub.StopBroadcasting();
                     Transcoder.StopTranscoding();
                     Mixer.StopMixing();
-                    Capture?.StopCapture();
+                    // A shared capture keeps running: the console window uses it for its meters and a later restart.
+                    if (!ReferenceEquals(Capture, _sharedCapture)) Capture?.StopCapture();
                     Capture = null;
                 } catch { }
 
@@ -333,4 +370,7 @@ namespace Gasp.Server {
             }
         }
     }
+
+    /// <summary>The app and capture device a profile selects for its primary station.</summary>
+    public sealed record CaptureSource(string? ProcessName, string? DeviceId);
 }

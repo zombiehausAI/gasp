@@ -40,7 +40,7 @@
                 <button class="gasp-btn-secondary @(ActiveTab == "updates" ? "active" : "")" style="@(ActiveTab == "updates" ? "background: #272b34; color: #00d2ff; border-color: #00d2ff;" : "")" @onclick="@(() => ActiveTab = "updates")">
                     Updates
                 </button>
-                @if (!HostInfo.IsDaemonHosted) {
+                @if (true) {
                     <button class="gasp-btn-secondary @(ActiveTab == "remote" ? "active" : "")" style="@(ActiveTab == "remote" ? "background: #272b34; color: #00d2ff; border-color: #00d2ff;" : "")" @onclick="@(() => OpenRemoteTab())">
                         Remote Daemons
                     </button>
@@ -478,9 +478,22 @@
                         Gasp checks for updates in the background and only notifies you; nothing is installed unless you choose to. Updates install into your user folder (no root needed).
                     </div>
                 </div>
-            } else if (ActiveTab == "remote" && !HostInfo.IsDaemonHosted) {
+            } else if (ActiveTab == "remote") {
                 <!-- Remote daemons -->
                 <div style="background: #161922; border: 1px solid #282f3e; border-radius: 10px; padding: 16px;">
+                    @if (HostInfo.IsDaemonHosted) {
+                        <div style="background: rgba(0, 210, 255, 0.08); border: 1px solid rgba(0, 210, 255, 0.35); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; line-height: 1.5; color: #d7dbe5;">
+                            <strong>This window is the console of the daemon on @Environment.MachineName.</strong>
+                            @if (IsLocalClient) {
+                                <span> It is running on this computer. The daemons below are your saved connections; open any of them in its own window.</span>
+                            } else {
+                                <span> Remote daemons are saved on the computer where you run <code>gasp</code>, not on a daemon. To manage another daemon, add it from that computer (Settings → Remote Daemons there, or <code>gasp connections add &lt;name&gt; &lt;address&gt; &lt;key&gt;</code> then <code>gasp connect &lt;name&gt;</code>).</span>
+                            }
+                        </div>
+                    }
+                    @if (HostInfo.IsDaemonHosted && !IsLocalClient) {
+                        <div style="font-size: 12px; color: #727988;">Nothing to configure here.</div>
+                    } else {
                     <div style="font-size: 12px; color: #727988; line-height: 1.5; margin-bottom: 14px;">
                         Manage a gasp daemon (<code>gaspd</code>) running on another machine with this same console.
                         Create a key on that machine with <code>gaspd key add &lt;name&gt;</code>, then add it here. Each connection opens in its own window; you can open several at once.
@@ -534,6 +547,7 @@
                             }
                         </div>
                     </div>
+                    }
                 </div>
             } else if (ActiveTab == "audio") {
                 <!-- Audio Driver Diagnostics -->
@@ -622,6 +636,7 @@
     private string? _remoteEditId;
     private string _remoteName = "", _remoteUrl = "", _remoteKey = "", _remoteError = "";
     private bool _remoteBusy;
+    [CascadingParameter(Name = "IsLocalClient")] public bool IsLocalClient { get; set; }
     private readonly Dictionary<string, string> _remoteTrust = new();   // connection id -> certificate fingerprint awaiting confirmation
 
     private void ApplyTestResult(Gasp.Admin.RemoteConnection c, Gasp.Admin.ConnectionTestResult r) {
@@ -687,6 +702,13 @@
         var r = await Gasp.Admin.ConnectionStore.TestAsync(c);
         if (!r.KeyAccepted) {
             ApplyTestResult(c, r);
+            return;
+        }
+        if (HostInfo.IsDaemonHosted) {
+            // The daemon must not open windows itself (it may have no display); ask the gasp process showing this window.
+            bool handed = await JSRuntime.InvokeAsync<bool>("gaspHost.connect", c.Id);
+            _remoteStatus[c.Id] = handed ? (true, "Opening in a new window…")
+                : (false, $"Run  gasp connect \"{c.Name}\"  in a terminal to open it (this window is not the desktop console).");
             return;
         }
         string? err = Gasp.Admin.RemoteConsoleLauncher.Open(c);

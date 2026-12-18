@@ -122,7 +122,7 @@ namespace Gasp.Daemon {
             provider.GetRequiredService<Gasp.Updates.AppRestartService>().CustomRestart = () => RestartSelf(cts);
 
             try {
-                stationManager.StartAllStations(micService, localPlayer);
+                stationManager.StartAllStations(micService);   // each station plays through its own player, the one the console shows
                 streamServer.Start(profile.Port);
                 Console.WriteLine($"[gaspd] Listening on http://0.0.0.0:{profile.Port}/ (station: {profile.ProfileName})");
             } catch (Exception ex) {

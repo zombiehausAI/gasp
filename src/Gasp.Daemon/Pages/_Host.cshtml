@@ -14,7 +14,8 @@
 </head>
 <body style="background-color: #121212;">
     <div id="app">
-        <component type="typeof(Gasp.App.UI.App)" render-mode="ServerPrerendered" />
+        <component type="typeof(Gasp.App.UI.App)" render-mode="ServerPrerendered"
+                   param-IsLocalClient="@System.Net.IPAddress.IsLoopback(Request.HttpContext.Connection.RemoteIpAddress ?? System.Net.IPAddress.None)" />
     </div>
 
     <div id="blazor-error-ui" style="display:none;position:fixed;bottom:0;left:0;right:0;padding:8px 12px;background:#5a1a1a;color:#fff;z-index:9999">

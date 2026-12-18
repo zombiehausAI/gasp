@@ -1,3 +1,4 @@
+<CascadingValue Value="IsLocalClient" Name="IsLocalClient">
 <Router AppAssembly="@typeof(App).Assembly">
     <Found Context="routeData">
         <RouteView RouteData="@routeData" />
@@ -9,3 +10,9 @@
         </LayoutView>
     </NotFound>
 </Router>
+</CascadingValue>
+
+@code {
+    /// <summary>Set by a daemon's host page: true when this window is on the daemon's own machine.</summary>
+    [Parameter] public bool IsLocalClient { get; set; }
+}

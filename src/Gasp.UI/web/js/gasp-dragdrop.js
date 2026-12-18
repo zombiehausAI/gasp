@@ -201,6 +201,13 @@ window.gaspHost = {
             window.open(url, '_blank', 'noopener');
         }
     },
+    // True only inside the desktop console's remote window, which can open further daemon windows.
+    canConnect: function () { return !!(window.external && typeof window.external.sendMessage === 'function'); },
+    connect: function (id) {
+        if (!window.gaspHost.canConnect()) return false;
+        window.external.sendMessage('gasp-connect:' + id);
+        return true;
+    },
     copy: async function (text) {
         text = window.gaspHost.fixUrl(text);
         try {

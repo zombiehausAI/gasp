@@ -130,18 +130,8 @@ namespace Gasp.App {
                 .SetUseOsDefaultLocation(true);
             if (File.Exists(icon)) win.SetIconFile(icon);
             // Links the daemon's UI asks to open belong in this machine's browser.
-            win.RegisterWebMessageReceivedHandler((_, message) => {
-                const string prefix = "gasp-open:";
-                if (message == null || !message.StartsWith(prefix, StringComparison.Ordinal)) return;
-                string url = message.Substring(prefix.Length);
-                // Only web links: never let a page make this machine launch arbitrary files or programs.
-                if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https")) return;
-                try {
-                    var psi = new System.Diagnostics.ProcessStartInfo("xdg-open") { UseShellExecute = false };
-                    psi.ArgumentList.Add(u.AbsoluteUri);
-                    System.Diagnostics.Process.Start(psi);
-                } catch { }
-            });
+            var windowStore = new ConnectionStore(GaspServiceRegistration.EnsureUserDataDirectories());
+            win.RegisterWebMessageReceivedHandler((_, message) => HandleWebMessage(message, windowStore));
 
             var test = ConnectionStore.TestAsync(c).GetAwaiter().GetResult();
             // The window cannot do certificate pinning itself. We just verified the daemon presents the
@@ -152,6 +142,29 @@ namespace Gasp.App {
             else win.LoadRawString(ErrorPage(c, test.Message));
             win.WaitForClose();
             return 0;
+        }
+
+        /// <summary>
+        /// Messages the daemon's UI can send to the window that shows it. Deliberately narrow: only http(s)
+        /// links, and only ids of connections already saved on THIS machine, so a page can never make this
+        /// computer run anything else.
+        /// </summary>
+        public static void HandleWebMessage(string? message, ConnectionStore store) {
+            if (message == null) return;
+            const string open = "gasp-open:", connect = "gasp-connect:";
+            if (message.StartsWith(open, StringComparison.Ordinal)) {
+                if (!Uri.TryCreate(message.Substring(open.Length), UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https")) return;
+                try {
+                    var psi = new System.Diagnostics.ProcessStartInfo("xdg-open") { UseShellExecute = false };
+                    psi.ArgumentList.Add(u.AbsoluteUri);
+                    System.Diagnostics.Process.Start(psi);
+                } catch { }
+            } else if (message.StartsWith(connect, StringComparison.Ordinal)) {
+                string id = message.Substring(connect.Length);
+                if (id.Length is 0 or > 16 || !id.All(Uri.IsHexDigit)) return;
+                var c = store.Find(id);
+                if (c != null) RemoteConsoleLauncher.Open(c);
+            }
         }
 
         private static string ErrorPage(RemoteConnection c, string message) => $@"<!DOCTYPE html><html><body style='background:#121212;color:#ddd;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0'>

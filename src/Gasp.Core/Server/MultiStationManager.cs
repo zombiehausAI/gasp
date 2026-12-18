@@ -37,6 +37,12 @@ namespace Gasp.Server {
         private readonly SongRequestController? _primaryRequestController;
         private readonly ISongReactionService? _primaryReactionService;
         private readonly ISongHistoryService? _primaryHistoryService;
+        private readonly ProcessLoopbackCapture? _primaryCapture;
+
+        private CaptureSource? CurrentProfileSource() {
+            var p = _profileManager.CurrentProfile;
+            return new CaptureSource(p.TargetProcessName, p.CaptureDeviceId);
+        }
         private readonly ConcurrentDictionary<string, StationPipeline> _pipelines = new(StringComparer.OrdinalIgnoreCase);
         private string _activeStationId = "";
 
@@ -52,7 +58,9 @@ namespace Gasp.Server {
             ILiveChatService? primaryChatService = null,
             SongRequestController? primaryRequestController = null,
             ISongReactionService? primaryReactionService = null,
-            ISongHistoryService? primaryHistoryService = null) {
+            ISongHistoryService? primaryHistoryService = null,
+            ProcessLoopbackCapture? primaryCapture = null) {
+            _primaryCapture = primaryCapture;
             _profileManager = profileManager ?? throw new ArgumentNullException(nameof(profileManager));
             _defaultMetadataService = defaultMetadataService;
             _primaryHub = primaryHub;
@@ -98,7 +106,9 @@ namespace Gasp.Server {
                             isPrimary ? _primaryChatService : null,
                             isPrimary ? _primaryRequestController : null,
                             isPrimary ? _primaryReactionService : null,
-                            isPrimary ? _primaryHistoryService : null);
+                            isPrimary ? _primaryHistoryService : null,
+                            isPrimary ? _primaryCapture : null,
+                            isPrimary ? CurrentProfileSource : null);
                         pipeline.BroadcastingStateChanged += (sender, isLive) => {
                             if (sender is StationPipeline p) {
                                 StationBroadcastingStateChanged?.Invoke(p, isLive);
@@ -168,7 +178,9 @@ namespace Gasp.Server {
                 _primaryChatService,
                 _primaryRequestController,
                 _primaryReactionService,
-                _primaryHistoryService);
+                _primaryHistoryService,
+                _primaryCapture,
+                CurrentProfileSource);
             _pipelines.TryAdd(defaultCfg.Id, fallback);
             _activeStationId = defaultCfg.Id;
             return fallback;
@@ -220,7 +232,9 @@ namespace Gasp.Server {
                     isPrimary ? _primaryChatService : null,
                     isPrimary ? _primaryRequestController : null,
                     isPrimary ? _primaryReactionService : null,
-                    isPrimary ? _primaryHistoryService : null);
+                    isPrimary ? _primaryHistoryService : null,
+                            isPrimary ? _primaryCapture : null,
+                            isPrimary ? CurrentProfileSource : null);
                 pipeline.BroadcastingStateChanged += (sender, isLive) => {
                     if (sender is StationPipeline p) {
                         StationBroadcastingStateChanged?.Invoke(p, isLive);
