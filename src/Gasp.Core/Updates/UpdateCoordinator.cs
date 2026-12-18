@@ -112,7 +112,7 @@ namespace Gasp.Updates {
                 Phase = UpdatePhase.Downloading;
                 Changed?.Invoke();
 
-                var progress = new Progress<double>(p => {
+                var progress = new InlineProgress(p => {
                     Progress = p;
                     Changed?.Invoke();
                 });
@@ -138,6 +138,13 @@ namespace Gasp.Updates {
             } catch (Exception ex) {
                 Fail(ex.Message);
             }
+        }
+
+        // Progress<T> posts to the thread pool, which reorders updates and races with the final state.
+        private sealed class InlineProgress : IProgress<double> {
+            private readonly Action<double> _handler;
+            public InlineProgress(Action<double> handler) => _handler = handler;
+            public void Report(double value) => _handler(value);
         }
 
         private void Fail(string message) {

@@ -28,7 +28,7 @@ namespace Gasp.Encoding {
 
             var psi = new ProcessStartInfo {
                 FileName = "ffmpeg",
-                Arguments = $"-f s16le -ar 44100 -ac 2 -i pipe:0 -c:a aac -b:a {Bitrate}k -f adts pipe:1",
+                Arguments = $"-f s16le -ar 44100 -ac 2 -i pipe:0 -c:a aac -b:a {Bitrate}k -flush_packets 1 -f adts pipe:1",
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 UseShellExecute = false,
