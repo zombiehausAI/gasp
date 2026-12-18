@@ -33,7 +33,13 @@ ok()   { echo "${GREEN}[ok]${RESET} $*"; }
 warn() { echo "${YELLOW}[warn]${RESET} $*" >&2; }
 die()  { echo "${RED}[error]${RESET} $*" >&2; exit 1; }
 
-cleanup() { [[ -n "${WORK_DIR}" ]] && rm -rf "${WORK_DIR}"; }
+# Must not end in a failing test: under set -e that would turn a successful run into exit status 1.
+cleanup() {
+    if [[ -n "${WORK_DIR}" ]]; then
+        rm -rf "${WORK_DIR}"
+    fi
+    return 0
+}
 trap cleanup EXIT
 
 usage() { sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
