@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/banner.webp" alt="gasp: pro internet radio and broadcast studio for Linux" width="100%" />
+
 # 📻 gasp
 
 ### Linux Broadcast Console & Streaming Station

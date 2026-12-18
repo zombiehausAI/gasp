@@ -237,6 +237,14 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!AudioContextClass) return;
             if (!audioCtx) {
                 audioCtx = new AudioContextClass();
+                // The element's audio is routed through this context; if the browser/OS suspends or interrupts it
+                // (device change, sleep/wake, tab throttling) playback goes silent while the stream keeps flowing.
+                audioCtx.addEventListener('statechange', function () {
+                    if (isUserPlaying && !userExplicitlyStopped && audioCtx.state !== 'running' && audioCtx.state !== 'closed') {
+                        console.log("[Audio] AudioContext is " + audioCtx.state + ", resuming...");
+                        audioCtx.resume().catch(function () { });
+                    }
+                });
             }
             if (audioCtx.state === 'suspended') {
                 audioCtx.resume();
@@ -909,6 +917,63 @@ document.addEventListener('DOMContentLoaded', function () {
             scheduleStreamReconnect();
         });
     }
+
+    // ---- Playback watchdog: recovers silent hangs without the listener having to reload ----
+    // Checks every 2s while the user wants audio: resumes a suspended AudioContext
+    // and reconnects the stream if playback time hasn't advanced for ~8s (stalled buffer, dead connection).
+    let wdLastTime = -1;
+    let wdStuckTicks = 0;
+
+    function playbackWatchdog() {
+        if (!audio || !isUserPlaying || userExplicitlyStopped) {
+            wdStuckTicks = 0;
+            wdLastTime = -1;
+            return;
+        }
+
+        if (audioCtx && audioCtx.state !== 'running' && audioCtx.state !== 'closed') {
+            console.log("[Watchdog] AudioContext is " + audioCtx.state + ", resuming");
+            audioCtx.resume().catch(function () { });
+        }
+
+        // Not playing yet: the connect/reconnect machinery owns recovery in that state.
+        if (!isPlaying || reconnectTimeout) {
+            wdStuckTicks = 0;
+            wdLastTime = -1;
+            return;
+        }
+
+        // A paused element is the listener's choice (media key, OS control); never fight it.
+        if (audio.paused) {
+            wdStuckTicks = 0;
+            wdLastTime = -1;
+            return;
+        }
+
+        if (audio.currentTime === wdLastTime) {
+            wdStuckTicks++;
+            if (wdStuckTicks >= 4) {
+                console.warn("[Watchdog] Playback stalled for ~8s, reconnecting stream");
+                wdStuckTicks = 0;
+                wdLastTime = -1;
+                isConnecting = true;
+                updatePlayButtonUI();
+                scheduleStreamReconnect(0);
+                return;
+            }
+        } else {
+            wdStuckTicks = 0;
+        }
+        wdLastTime = audio.currentTime;
+    }
+
+    setInterval(playbackWatchdog, 2000);
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) playbackWatchdog();
+    });
+    window.addEventListener('online', function () {
+        if (isUserPlaying && !userExplicitlyStopped) scheduleStreamReconnect(500);
+    });
 
     let currentBranding = null;
     let lastAlbumArtUrl = null;
