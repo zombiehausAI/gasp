@@ -30,7 +30,7 @@ namespace Gasp.Encoding {
             // Spawn FFmpeg: Read raw 16-bit 44.1kHz stereo PCM from stdin, output mp3 to stdout with standard LAME bit reservoir
             var psi = new ProcessStartInfo {
                 FileName = "ffmpeg",
-                Arguments = $"-f s16le -ar 44100 -ac 2 -i pipe:0 -c:a libmp3lame -b:a {Bitrate}k -flush_packets 1 -f mp3 pipe:1",
+                Arguments = $"-probesize 32 -analyzeduration 0 -f s16le -ar 44100 -ac 2 -i pipe:0 -c:a libmp3lame -b:a {Bitrate}k -f mp3 pipe:1",
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 UseShellExecute = false,
