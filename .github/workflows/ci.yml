@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install runtime tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg pulseaudio-utils shellcheck
+      - name: Lint install script
+        run: shellcheck -S warning packaging/install.sh
+      - name: Build & test
+        run: |
+          chmod +x gasp.sh
+          ./gasp.sh build
+          ./gasp.sh test

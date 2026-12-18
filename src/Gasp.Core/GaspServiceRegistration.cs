@@ -80,6 +80,7 @@ namespace Gasp {
 
             // Updates
             services.AddSingleton<IUpdateService, UpdateService>();
+            services.AddSingleton<UpdateCoordinator>();
 
             // Plugins
             services.AddSingleton<PluginLoader>();

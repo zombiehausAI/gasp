@@ -1,0 +1,48 @@
+@using Gasp.Updates
+@inject UpdateCoordinator Updates
+@implements IDisposable
+
+@if (Updates.NotificationVisible && Updates.Available != null) {
+    var rel = Updates.Available;
+    <div style="display: flex; align-items: center; gap: 14px; padding: 8px 16px; background: rgba(0, 210, 255, 0.08); border-bottom: 1px solid rgba(0, 210, 255, 0.35); font-size: 13px; color: #d7dbe5;">
+        @switch (Updates.Phase) {
+            case UpdatePhase.Available:
+                <span>⬆️ <strong>gasp v@(rel.LatestVersion)</strong> is available (you have v@(Updates.CurrentVersion)).</span>
+                <span style="flex: 1;"></span>
+                <button class="gasp-btn-primary" style="padding: 4px 14px;" @onclick="Updates.InstallAsync">Download &amp; install</button>
+                <button class="gasp-btn-secondary" style="padding: 4px 14px;" @onclick="Updates.Defer">Later</button>
+                break;
+            case UpdatePhase.Downloading:
+                <span>Downloading v@(rel.LatestVersion)…</span>
+                <progress max="100" value="@Updates.Progress.ToString("F0")" style="flex: 1; height: 10px;"></progress>
+                <span style="min-width: 40px; text-align: right;">@Updates.Progress.ToString("F0")%</span>
+                break;
+            case UpdatePhase.Installing:
+                <span>Installing v@(rel.LatestVersion)…</span>
+                <progress style="flex: 1; height: 10px;"></progress>
+                break;
+            case UpdatePhase.Installed:
+                <span>✅ v@(rel.LatestVersion) installed. Restart gasp when convenient to start using it.</span>
+                <span style="flex: 1;"></span>
+                <button class="gasp-btn-secondary" style="padding: 4px 14px;" @onclick="Updates.Defer">Dismiss</button>
+                break;
+            case UpdatePhase.Failed:
+                <span style="color: #ff7a7a;">Update to v@(rel.LatestVersion) failed: @Updates.Error</span>
+                <span style="flex: 1;"></span>
+                <button class="gasp-btn-primary" style="padding: 4px 14px;" @onclick="Updates.InstallAsync">Retry</button>
+                <button class="gasp-btn-secondary" style="padding: 4px 14px;" @onclick="Updates.Defer">Later</button>
+                break;
+        }
+    </div>
+}
+
+@code {
+    protected override void OnInitialized() {
+        Updates.Changed += OnChanged;
+        Updates.StartBackgroundChecks();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Updates.Changed -= OnChanged;
+}

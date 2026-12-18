@@ -75,57 +75,41 @@ cmd_daemon() {
 }
 
 cmd_publish() {
+    # VERSION is the single source of truth; stamp it into the assemblies so the in-app updater can compare.
+    local ver_args=("-p:Version=${VERSION}" "-p:AssemblyVersion=${VERSION}.0" "-p:FileVersion=${VERSION}.0" "-p:InformationalVersion=${VERSION}")
     local out_dir="${ROOT_DIR}/dist/linux-x64"
     rm -rf "${out_dir}"
     mkdir -p "${out_dir}"
 
     echo "Publishing gasp (desktop UI)..."
     dotnet publish "${ROOT_DIR}/src/Gasp.App/Gasp.App.csproj" \
-        -c Release -r linux-x64 --self-contained true \
+        -c Release -r linux-x64 --self-contained true "${ver_args[@]}" \
         -p:PublishSingleFile=false -o "${out_dir}/gasp"
 
     echo "Publishing gaspd (daemon)..."
     dotnet publish "${ROOT_DIR}/src/Gasp.Daemon/Gasp.Daemon.csproj" \
-        -c Release -r linux-x64 --self-contained true \
+        -c Release -r linux-x64 --self-contained true "${ver_args[@]}" \
         -p:PublishSingleFile=true -o "${out_dir}/gaspd"
 
     echo "Published to ${out_dir}"
 }
 
 cmd_install() {
-    local prefix="${HOME}/.local"
-    local opt_dir="${prefix}/share/gasp"
-    local bin_dir="${prefix}/bin"
-    local app_dir="${prefix}/share/applications"
-    local systemd_dir="${HOME}/.config/systemd/user"
-
     cmd_publish
-
-    rm -rf "${opt_dir}"
-    mkdir -p "${opt_dir}" "${bin_dir}" "${app_dir}" "${systemd_dir}"
-
-    cp -r "${ROOT_DIR}/dist/linux-x64/gasp/"* "${opt_dir}/"
-    cp "${ROOT_DIR}/dist/linux-x64/gaspd/gaspd" "${opt_dir}/gaspd"
-    cp "${ROOT_DIR}/packaging/uninstall.sh" "${opt_dir}/uninstall.sh"
-    chmod +x "${opt_dir}/gasp" "${opt_dir}/gaspd" "${opt_dir}/uninstall.sh"
-
-    ln -sf "${opt_dir}/gasp" "${bin_dir}/gasp"
-    ln -sf "${opt_dir}/gaspd" "${bin_dir}/gaspd"
-
-    local icon_svg="${prefix}/share/icons/hicolor/scalable/apps" icon_png="${prefix}/share/icons/hicolor/512x512/apps"
-    mkdir -p "${icon_svg}" "${icon_png}"
-    cp "${ROOT_DIR}/packaging/gasp.svg" "${icon_svg}/gasp.svg"
-    cp "${ROOT_DIR}/packaging/gasp.png" "${icon_png}/gasp.png"
-    sed "s|__EXEC_PATH__|${bin_dir}/gasp|g" "${ROOT_DIR}/packaging/gasp.desktop" > "${app_dir}/gasp.desktop"
-    sed "s|__EXEC_PATH__|${bin_dir}/gaspd|g" "${ROOT_DIR}/packaging/gaspd.service" > "${systemd_dir}/gaspd.service"
-
-    command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
-    echo "Installed gasp and gaspd to ${bin_dir}"
-    echo "Run 'gasp' to launch the studio console, or 'systemctl --user enable --now gaspd' for the background daemon."
+    local stage="${ROOT_DIR}/dist/gasp-local-stage"
+    rm -rf "${stage}"
+    mkdir -p "${stage}"
+    cp -r "${ROOT_DIR}/dist/linux-x64/gasp/"* "${stage}/"
+    cp "${ROOT_DIR}/dist/linux-x64/gaspd/gaspd" "${stage}/gaspd"
+    cp "${ROOT_DIR}/packaging/"{gasp.desktop,gaspd.service,gasp.svg,gasp.png,install.sh} "${stage}/"
+    echo "${VERSION}" > "${stage}/VERSION"
+    chmod +x "${stage}/gasp" "${stage}/gaspd" "${stage}/install.sh"
+    "${stage}/install.sh" install
+    rm -rf "${stage}"
 }
 
 cmd_uninstall() {
-    bash "${ROOT_DIR}/packaging/uninstall.sh" "${1:-}"
+    bash "${ROOT_DIR}/packaging/install.sh" uninstall "${1:-}"
 }
 
 case "${1:-help}" in

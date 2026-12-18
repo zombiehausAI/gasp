@@ -10,7 +10,7 @@
 
 Capture your desktop audio, add an on-air DJ mic with automatic ducking, run a full auto-DJ library, and broadcast live to the world — from a single studio console or a headless 24/7 daemon.
 
-[![Main Build](https://img.shields.io/github/actions/workflow/status/zombiehausAI/gasp/main-release.yml?branch=main&label=main%20build&logo=github)](https://github.com/zombiehausAI/gasp/actions/workflows/main-release.yml?query=branch%3Amain)
+[![Main Build](https://img.shields.io/github/actions/workflow/status/zombiehausAI/gasp/release.yml?branch=main&label=main%20build&logo=github)](https://github.com/zombiehausAI/gasp/actions/workflows/release.yml?query=branch%3Amain)
 [![Release](https://img.shields.io/github/v/release/zombiehausAI/gasp?color=blue&label=release)](https://github.com/zombiehausAI/gasp/releases)
 [![Platform](https://img.shields.io/badge/Platform-Linux-FCC624?logo=linux&logoColor=black)](#prerequisites)
 [![Audio](https://img.shields.io/badge/Audio-PipeWire%20%7C%20PulseAudio-4A90D9)](#how-the-audio-works)
@@ -24,8 +24,8 @@ Capture your desktop audio, add an on-air DJ mic with automatic ducking, run a f
 <a href="https://github.com/zombiehausAI/gasp/releases/latest">
   <img src="https://img.shields.io/badge/Download-Portable%20(.tar.gz)-238636?style=for-the-badge&logo=archive&logoColor=white" alt="Download tar.gz" />
 </a>
-<a href="https://github.com/zombiehausAI/gasp/actions/workflows/main-release.yml">
-  <img src="https://img.shields.io/badge/Build-AppImage%20%2F%20Flatpak-D97706?style=for-the-badge&logo=github&logoColor=white" alt="CI builds" />
+<a href="https://github.com/zombiehausAI/gasp/actions/workflows/release.yml">
+  <img src="https://img.shields.io/badge/Build-tar.gz-D97706?style=for-the-badge&logo=github&logoColor=white" alt="CI builds" />
 </a>
 
 </div>
@@ -162,13 +162,91 @@ cd gasp
 
 ### Install it
 
+gasp installs **entirely into your home directory** (`~/.local`). No root or `sudo` is needed for gasp itself; only its system dependencies (below) are installed system-wide, by you, with your package manager.
+
+#### 1. Install the system dependencies
+
+You need: `ffmpeg`, `pulseaudio-utils` (`pactl`/`parec`/`pacat`; works with PipeWire too), and WebKitGTK 4.1 for the desktop window. `playerctl`, `zenity`/`kdialog` and `python3` are optional. See [Prerequisites](#prerequisites) for the per-distro commands. The installer checks all of this for you and prints what's missing along with the exact command to run, so you can also skip ahead and fix things afterwards.
+
+#### 2. Download the release
+
+Go to the [Releases page](https://github.com/zombiehausAI/gasp/releases) and download `gasp-vX.Y.Z-linux-x64.tar.gz` (and optionally its `.sha256`). To check the download yourself:
+
 ```bash
-./gasp.sh install      # builds a release and installs to ~/.local
-gasp                   # launch the console
-systemctl --user enable --now gaspd    # or run the headless daemon
+sha256sum -c gasp-vX.Y.Z-linux-x64.tar.gz.sha256
 ```
 
-Remove it again with `./gasp.sh uninstall`.
+#### 3. Extract and run the installer
+
+```bash
+tar -xzf gasp-vX.Y.Z-linux-x64.tar.gz
+cd gasp-vX.Y.Z-linux-x64
+./install.sh install
+```
+
+The installer will:
+- report any missing dependencies (it never blocks on them);
+- copy the app to `~/.local/share/gasp`;
+- link `gasp`, `gaspd` and `gasp-install` into `~/.local/bin`;
+- add a desktop entry and icons, so gasp appears in your app menu;
+- add a systemd **user** service for the daemon (not enabled until you ask).
+
+If it warns that `~/.local/bin` is not on your `PATH`, add this to your `~/.bashrc` (or shell equivalent) and restart the terminal:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+You don't need to keep the extracted folder afterwards.
+
+#### 4. Run it
+
+```bash
+gasp                                    # desktop console (or use the app menu entry)
+systemctl --user enable --now gaspd     # headless daemon, starts at login
+systemctl --user status gaspd           # check on it
+journalctl --user -u gaspd -f           # follow its log
+```
+
+Only one of `gasp` / `gaspd` can run at a time; stop the daemon first (`systemctl --user stop gaspd`) if you want the console. To keep the daemon running when you're logged out, run `loginctl enable-linger $USER` once.
+
+Your settings, library and plugins live in `~/.gasp/` and are never touched by installs, updates or a normal uninstall.
+
+#### Managing the install
+
+`gasp-install` is the same script, kept on your `PATH`:
+
+| Command | What it does |
+|---|---|
+| `gasp-install status` | Installed version, daemon state, whether a newer release exists, dependency check |
+| `gasp-install update` | Download and install the newest release (restarts `gaspd` if it was running) |
+| `gasp-install update --check` | Only report whether an update exists (exit code 10 = yes) |
+| `gasp-install install --version X.Y.Z` | Install a specific release (also repairs a broken install) |
+| `gasp-install deps` | Only check system dependencies |
+| `gasp-install uninstall` | Remove gasp, keeping `~/.gasp` |
+| `gasp-install uninstall --purge` | Remove gasp **and** delete `~/.gasp` (library, profiles, plugins) |
+
+You can also grab just the small standalone `install.sh` from a release and run `./install.sh install`; with no tarball next to it, it downloads and verifies the latest release itself.
+
+#### Updates
+
+The console checks GitHub releases in the background and shows a banner when a newer version exists. Nothing is installed automatically: choose **Download & install** (with a progress bar; the tarball's SHA-256 is verified) or **Later** to dismiss it for that version. You can also update from Settings → Updates, or with `gasp-install update`. After an update, restart gasp to run the new version.
+
+#### Troubleshooting
+
+- **`gasp: command not found`**: `~/.local/bin` isn't on your `PATH` (see step 3).
+- **Window doesn't open / WebKit error**: install WebKitGTK 4.1 (`gasp-install deps` shows the command).
+- **No audio / capture errors**: install `pulseaudio-utils`, make sure PipeWire-Pulse or PulseAudio is running, then use **Setup Virtual Device** in the Audio Routing card.
+- **"already running"**: gasp or gaspd is already running for your user; stop it first.
+
+#### Building from source instead
+
+```bash
+git clone https://github.com/zombiehausAI/gasp.git && cd gasp
+./gasp.sh install      # builds a release and installs it to ~/.local (same layout as above)
+```
+
+Remove it with `./gasp.sh uninstall` (or `gasp-install uninstall`).
 
 ### All commands
 
@@ -204,13 +282,10 @@ See [docs/architecture.md](docs/architecture.md) for the full design.
 ## Packaging & Releases
 
 ```bash
-./build-installer.sh              # tar.gz, AppImage and Flatpak
-./build-installer.sh targz        # just the portable tarball
-./build-installer.sh appimage     # needs appimagetool
-./build-installer.sh flatpak      # needs flatpak-builder
+./build-installer.sh targz        # runs tests, publishes, writes the release tarball + .sha256 to dist/
 ```
 
-Each build runs the tests first, then writes its output to `dist/`. The version comes from the root [`VERSION`](VERSION) file. Pushes to `main` run the [Main Release](.github/workflows/main-release.yml) workflow, which builds, tests and uploads the packages as build artifacts.
+Each build runs the tests first, then writes its output to `dist/`. The version comes from the root [`VERSION`](VERSION) file. To publish a release, bump `VERSION` and push to `main`: the [Release](.github/workflows/release.yml) workflow tests, builds and creates the GitHub release `vX.Y.Z` with the tarball, its `.sha256` and a standalone `install.sh`. Pull requests run [CI](.github/workflows/ci.yml) (build, tests, shellcheck).
 
 ---
 

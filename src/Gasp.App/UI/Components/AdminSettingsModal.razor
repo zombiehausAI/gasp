@@ -4,6 +4,7 @@
 @using System.IO
 @inject IProfileManager ProfileManager
 @inject IUpdateService UpdateService
+@inject UpdateCoordinator Updates
 @inject VirtualAudioDeviceService VirtualDeviceService
 @inject AiDjBrainService BrainService
 @inject PiperVoiceService PiperService
@@ -385,24 +386,32 @@
                         </button>
                     </div>
 
-                    @if (!string.IsNullOrEmpty(UpdateCheckMessage)) {
-                        <div style="background: @(UpdateHasAvailable ? "rgba(0, 210, 255, 0.1)" : "rgba(34, 197, 94, 0.1)"); border: 1px solid @(UpdateHasAvailable ? "rgba(0, 210, 255, 0.3)" : "rgba(34, 197, 94, 0.3)"); border-radius: 8px; padding: 12px; margin-bottom: 14px;">
-                            <div style="font-size: 13px; font-weight: 600; color: @(UpdateHasAvailable ? "#00d2ff" : "#44ff44");">
-                                @UpdateCheckMessage
-                            </div>
-                            @if (UpdateHasAvailable && AvailableUpdateInfo != null) {
-                                <div style="margin-top: 8px; font-size: 12px; color: #ccc;">
-                                    Version <strong>v@(AvailableUpdateInfo.LatestVersion)</strong> is available!
-                                    <div style="margin-top: 6px;">
-                                        <a href="@(string.IsNullOrEmpty(AvailableUpdateInfo.DownloadUrl) ? "https://gasp.net/downloads" : AvailableUpdateInfo.DownloadUrl)" target="_blank" style="color: #00d2ff; text-decoration: underline;">View Release & Download</a>
-                                    </div>
-                                </div>
+                    @if (Updates.Available != null) {
+                        <div style="background: rgba(0, 210, 255, 0.1); border: 1px solid rgba(0, 210, 255, 0.3); border-radius: 8px; padding: 12px; margin-bottom: 14px;">
+                            <div style="font-size: 13px; font-weight: 600; color: #00d2ff;">Update available: v@(Updates.Available.LatestVersion)</div>
+                            @if (Updates.Phase == UpdatePhase.Downloading) {
+                                <progress max="100" value="@Updates.Progress.ToString("F0")" style="width: 100%; margin-top: 8px;"></progress>
+                                <div style="font-size: 12px; color: #ccc;">Downloading… @Updates.Progress.ToString("F0")%</div>
+                            } else if (Updates.Phase == UpdatePhase.Installing) {
+                                <progress style="width: 100%; margin-top: 8px;"></progress>
+                                <div style="font-size: 12px; color: #ccc;">Installing…</div>
+                            } else if (Updates.Phase == UpdatePhase.Installed) {
+                                <div style="margin-top: 8px; font-size: 12px; color: #44ff44;">Installed. Restart gasp to start using it.</div>
+                            } else {
+                                @if (Updates.Phase == UpdatePhase.Failed) {
+                                    <div style="margin-top: 6px; font-size: 12px; color: #ff7a7a;">@Updates.Error</div>
+                                }
+                                <button class="gasp-btn-primary" style="margin-top: 8px; padding: 6px 14px;" @onclick="Updates.InstallAsync">Download &amp; install</button>
                             }
+                        </div>
+                    } else if (!string.IsNullOrEmpty(UpdateCheckMessage)) {
+                        <div style="background: rgba(34, 197, 94, 0.1); border: 1px solid rgba(34, 197, 94, 0.3); border-radius: 8px; padding: 12px; margin-bottom: 14px; font-size: 13px; font-weight: 600; color: #44ff44;">
+                            @UpdateCheckMessage
                         </div>
                     }
 
                     <div style="font-size: 12px; color: #727988; line-height: 1.5;">
-                        Gasp automatically checks for updates on startup. You can also run a check at any time by clicking above.
+                        Gasp checks for updates in the background and only notifies you; nothing is installed unless you choose to. Updates install into your user folder (no root needed).
                     </div>
                 </div>
             } else if (ActiveTab == "audio") {
@@ -462,8 +471,6 @@
 
     private bool IsCheckingUpdates = false;
     private string UpdateCheckMessage = "";
-    private bool UpdateHasAvailable = false;
-    private Gasp.Updates.UpdateResponse? AvailableUpdateInfo;
     private string AudioStatusMessage = "";
     private string LogContent = "No crashes logged. System healthy.";
     private string _aiSaveStatus = "";
@@ -474,6 +481,7 @@
         }
         PiperService.OnStatusChanged += HandlePiperStatusChanged;
         KokoroService.OnStatusChanged += HandlePiperStatusChanged;
+        Updates.Changed += HandlePiperStatusChanged;
         RefreshLogs();
     }
 
@@ -484,6 +492,7 @@
     public void Dispose() {
         PiperService.OnStatusChanged -= HandlePiperStatusChanged;
         KokoroService.OnStatusChanged -= HandlePiperStatusChanged;
+        Updates.Changed -= HandlePiperStatusChanged;
     }
 
     private void SaveAiSettings() {
@@ -524,27 +533,16 @@
 
     private async Task CheckForUpdates() {
         IsCheckingUpdates = true;
-        UpdateCheckMessage = "Checking for releases on GitHub...";
-        UpdateHasAvailable = false;
-        AvailableUpdateInfo = null;
-        StateHasChanged();
-
+        UpdateCheckMessage = "";
         try {
-            var result = await UpdateService.CheckForUpdatesAsync();
-            if (result.Status == UpdateStatus.UpdateAvailable && result.UpdateInfo != null) {
-                UpdateHasAvailable = true;
-                AvailableUpdateInfo = result.UpdateInfo;
-                UpdateCheckMessage = $"Update available: v{result.UpdateInfo.LatestVersion}";
-            } else if (result.Status == UpdateStatus.UpToDate) {
+            var result = await Updates.CheckAsync();
+            if (result.Status == UpdateStatus.UpToDate) {
                 UpdateCheckMessage = $"Gasp is up to date (v{CurrentVersion}).";
-            } else {
-                UpdateCheckMessage = $"Update check status: {result.ErrorMessage ?? "Up to date"}";
+            } else if (result.Status == UpdateStatus.Error) {
+                UpdateCheckMessage = $"Update check failed: {result.ErrorMessage}";
             }
-        } catch (Exception ex) {
-            UpdateCheckMessage = $"Error checking updates: {ex.Message}";
         } finally {
             IsCheckingUpdates = false;
-            StateHasChanged();
         }
     }
 

@@ -1,0 +1,74 @@
+name: Release
+
+# Bump VERSION and push to main: if release v<VERSION> doesn't exist yet, this tests, builds and
+# publishes a GitHub release with the user-install tarball (the in-app updater reads these releases).
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.gitignore'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Test & Publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(tr -d '[:space:]' < VERSION)"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION must be MAJOR.MINOR.PATCH, got '$v'"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$v" >/dev/null || gh release view "v$v" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "v$v is already released; bump VERSION to publish a new release."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install runtime tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg pulseaudio-utils
+
+      # Tests always run on main; packaging + publishing only when the version is new.
+      - name: Test, publish & package tarball
+        env:
+          EXISTS: ${{ steps.ver.outputs.exists }}
+        run: |
+          chmod +x gasp.sh build-installer.sh packaging/install.sh
+          if [[ "$EXISTS" == "true" ]]; then
+            ./gasp.sh test
+          else
+            ./build-installer.sh targz
+          fi
+
+      - name: Create GitHub release
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.ver.outputs.version }}
+        run: |
+          gh release create "v${V}" \
+            --target "${GITHUB_SHA}" \
+            --title "gasp v${V}" \
+            --generate-notes \
+            "dist/gasp-v${V}-linux-x64.tar.gz" \
+            "dist/gasp-v${V}-linux-x64.tar.gz.sha256" \
+            "dist/install.sh"

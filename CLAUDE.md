@@ -19,11 +19,13 @@ Use `./gasp.sh` (wraps `dotnet`):
 - `./gasp.sh run` / `./gasp.sh daemon` — launch `gasp` / `gaspd`
 - `./gasp.sh doctor` — check for dotnet, ffmpeg, pactl/parec/pacat, playerctl, python3
 - `./gasp.sh publish` — self-contained linux-x64 into `dist/linux-x64/`
-- `./build-installer.sh [all|targz|appimage|flatpak] [arch]` — runs tests, publishes, packages into `dist/` (version from `VERSION`)
+- `./build-installer.sh [targz] [arch]` — runs tests, publishes, packages into `dist/` (version from `VERSION`)
 
 Single test: `dotnet test tests/Gasp.Tests/Gasp.Tests.csproj --filter "FullyQualifiedName~BroadcastHubTests"`
 
-No linter is configured. CI (`.github/workflows/main-release.yml`, push to `main`) installs ffmpeg + pulseaudio-utils and runs `./build-installer.sh targz`; tests therefore must pass without a real audio server.
+No linter is configured. CI: `.github/workflows/ci.yml` (PRs: build, test, shellcheck) and `release.yml` (push to `main`: installs ffmpeg + pulseaudio-utils, runs `./build-installer.sh targz`, and publishes GitHub release `v$(cat VERSION)` only if that tag doesn't exist yet — bump `VERSION` to release). Tests must pass without a real audio server.
+
+Install/update/status/uninstall live in `packaging/install.sh` (shipped inside the tarball, user-level `~/.local` only). The in-app updater (`Updates/UpdateService`, `UpdateCoordinator`, `UpdateBanner.razor`) reads GitHub releases and expects the assets `gasp-vX.Y.Z-linux-x64.tar.gz` (+ `.sha256`); it extracts and runs that tarball's `install.sh install`. `gasp.sh publish` stamps `VERSION` into the assemblies.
 
 ## Architecture notes
 

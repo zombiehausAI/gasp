@@ -34,6 +34,9 @@ namespace Gasp.Updates {
         [JsonPropertyName("osPlatform")]
         public string OsPlatform { get; set; } = "Linux";
 
+        [JsonPropertyName("checksumUrl")]
+        public string ChecksumUrl { get; set; } = "";
+
         [JsonPropertyName("isMandatory")]
         public bool IsMandatory { get; set; }
 
