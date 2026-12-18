@@ -236,7 +236,13 @@ document.addEventListener('DOMContentLoaded', function () {
             const AudioContextClass = window.AudioContext || window.webkitAudioContext;
             if (!AudioContextClass) return;
             if (!audioCtx) {
-                audioCtx = new AudioContextClass();
+                // 'playback' = larger output buffers: this is a streaming player, not an instrument, and the
+                // default 'interactive' small buffers underrun (crackles/hiccups) whenever the page or machine is busy.
+                try {
+                    audioCtx = new AudioContextClass({ latencyHint: 'playback' });
+                } catch (e) {
+                    audioCtx = new AudioContextClass();
+                }
                 // The element's audio is routed through this context; if the browser/OS suspends or interrupts it
                 // (device change, sleep/wake, tab throttling) playback goes silent while the stream keeps flowing.
                 audioCtx.addEventListener('statechange', function () {
@@ -597,9 +603,17 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    function animateWaveform() {
+    // Visualizer cost control: ~30fps is plenty, and reading a CSS variable via getComputedStyle every frame
+    // forces a style recalculation on the main thread, so cache it.
+    let vizLastFrame = 0;
+    let vizAccent = '#00d2ff';
+    let vizAccentAt = 0;
+
+    function animateWaveform(now) {
         requestAnimationFrame(animateWaveform);
         if (!canvas || !ctx) return;
+        if (now - vizLastFrame < 30) return;
+        vizLastFrame = now;
 
         const dims = syncCanvasDimensions();
         const w = dims.w;
@@ -608,7 +622,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
         ctx.clearRect(0, 0, w, h);
 
-        const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent-color').trim() || '#00d2ff';
+        if (now - vizAccentAt > 1000) {
+            vizAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent-color').trim() || '#00d2ff';
+            vizAccentAt = now;
+        }
+        const accent = vizAccent;
 
         let hasData = false;
         if (isPlaying && analyser && freqData && timeData) {
@@ -624,7 +642,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         }
 
-        idleAngle += 0.035;
+        idleAngle += 0.07; // doubled to keep the idle animation speed now that frames are drawn at ~30fps
 
         const baseMode = baseModeMap[currentVisMode] || currentVisMode;
         if (baseMode === 'bars') {
@@ -638,7 +656,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    animateWaveform();
+    requestAnimationFrame(animateWaveform);
 
     // Live Stream Play / Stop Controls (Strictly for Web User)
     let userExplicitlyStopped = false;
@@ -925,6 +943,7 @@ document.addEventListener('DOMContentLoaded', function () {
     let wdStuckTicks = 0;
 
     function playbackWatchdog() {
+        sampleAudioStats();
         if (!audio || !isUserPlaying || userExplicitlyStopped) {
             wdStuckTicks = 0;
             wdLastTime = -1;
@@ -954,6 +973,7 @@ document.addEventListener('DOMContentLoaded', function () {
             wdStuckTicks++;
             if (wdStuckTicks >= 4) {
                 console.warn("[Watchdog] Playback stalled for ~8s, reconnecting stream");
+                audioStats.reconnects++;
                 wdStuckTicks = 0;
                 wdLastTime = -1;
                 isConnecting = true;
@@ -965,6 +985,57 @@ document.addEventListener('DOMContentLoaded', function () {
             wdStuckTicks = 0;
         }
         wdLastTime = audio.currentTime;
+    }
+
+    // ---- Playback diagnostics: open the browser console and run gaspAudioStats() after a hiccup ----
+    // waiting/stalled > 0 with a low bufferAhead means the data didn't arrive in time (network/feed);
+    // zero of those but audible glitches points at the browser's audio output (see playout.underrunEvents).
+    const audioStats = { waiting: 0, stalled: 0, reconnects: 0, samples: 0, minBufferAhead: null };
+
+    function bufferAheadSeconds() {
+        try {
+            const b = audio.buffered;
+            for (let i = 0; i < b.length; i++) {
+                if (audio.currentTime >= b.start(i) && audio.currentTime <= b.end(i) + 0.05) {
+                    return b.end(i) - audio.currentTime;
+                }
+            }
+        } catch (e) { }
+        return 0;
+    }
+
+    function sampleAudioStats() {
+        if (!audio || !isPlaying || audio.paused) return;
+        const ahead = bufferAheadSeconds();
+        audioStats.samples++;
+        if (audioStats.minBufferAhead === null || ahead < audioStats.minBufferAhead) {
+            audioStats.minBufferAhead = ahead;
+        }
+    }
+
+    window.gaspAudioStats = function () {
+        const out = Object.assign({}, audioStats, {
+            bufferAhead: audio ? +bufferAheadSeconds().toFixed(2) : null,
+            audioContextState: audioCtx ? audioCtx.state : null,
+            baseLatency: audioCtx && audioCtx.baseLatency !== undefined ? +audioCtx.baseLatency.toFixed(4) : null,
+            outputLatency: audioCtx && audioCtx.outputLatency !== undefined ? +audioCtx.outputLatency.toFixed(4) : null
+        });
+        if (audioCtx && audioCtx.playoutStats && audioCtx.playoutStats.toJSON) {
+            out.playout = audioCtx.playoutStats.toJSON();
+        }
+        console.table ? console.table(out) : console.log(out);
+        return out;
+    };
+
+    if (audio) {
+        audio.addEventListener('waiting', function () {
+            audioStats.waiting++;
+            console.warn("[Audio] waiting (buffer ran dry), bufferAhead=" + bufferAheadSeconds().toFixed(2) + "s");
+        });
+        audio.addEventListener('stalled', function () {
+            audioStats.stalled++;
+            console.warn("[Audio] stalled, bufferAhead=" + bufferAheadSeconds().toFixed(2) + "s");
+        });
     }
 
     setInterval(playbackWatchdog, 2000);
