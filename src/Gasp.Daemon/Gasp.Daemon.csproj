@@ -1,21 +1,27 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>gaspd</AssemblyName>
     <RootNamespace>Gasp.Daemon</RootNamespace>
-    <Version>1.0.4</Version>
+    <Version>1.1.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+    <!-- Ships _framework/blazor.server.js, which the Blazor Server host page loads. -->
+    <PackageReference Include="Microsoft.AspNetCore.App.Internal.Assets" Version="10.0.16" />
+    <ProjectReference Include="..\Gasp.Core\Gasp.Core.csproj" />
+    <ProjectReference Include="..\Gasp.UI\Gasp.UI.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Gasp.Core\Gasp.Core.csproj" />
+    <!-- Same css/js the desktop console serves, so the remote console looks identical. -->
+    <Content Include="..\Gasp.UI\web\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

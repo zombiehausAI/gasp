@@ -15,7 +15,9 @@ prepare_stage() {
     rm -rf "${STAGE_DIR}"
     mkdir -p "${STAGE_DIR}"
     cp -r "${OUT_DIR}/${ARCH}/gasp/"* "${STAGE_DIR}/"
-    cp "${OUT_DIR}/${ARCH}/gaspd/gaspd" "${STAGE_DIR}/gaspd"
+    # gaspd is a normal self-contained publish (not a single file): it serves the remote console's web
+    # assets from wwwroot/. It shares the runtime with gasp, so merge it into the same folder.
+    cp -r "${OUT_DIR}/${ARCH}/gaspd/"* "${STAGE_DIR}/"
     cp "${ROOT_DIR}/packaging/gasp.desktop" "${STAGE_DIR}/gasp.desktop"
     cp "${ROOT_DIR}/packaging/gaspd.service" "${STAGE_DIR}/gaspd.service"
     cp "${ROOT_DIR}/packaging/gasp.svg" "${STAGE_DIR}/gasp.svg"

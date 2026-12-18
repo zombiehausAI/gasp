@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Shared console UI (Dashboard + modals). Hosted in-process by Gasp.App (Photino)
+       and, for remote management, by Gasp.Daemon. Namespace is kept as Gasp.App so
+       the components are unchanged from when they lived in the console project. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Gasp.App</RootNamespace>
+    <AssemblyName>Gasp.UI</AssemblyName>
+    <Version>1.1.0</Version>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Gasp.Core\Gasp.Core.csproj" />
+  </ItemGroup>
+
+</Project>

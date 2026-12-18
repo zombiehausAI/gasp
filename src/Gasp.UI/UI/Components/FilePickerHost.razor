@@ -1,0 +1,169 @@
+@using Gasp.Linux
+@inject IFilePicker Picker
+@implements IDisposable
+
+@* Renders only when a daemon-hosted console is asking for a file or folder; the desktop console uses native dialogs. *@
+@if (_picker?.Current is { } req) {
+    <div class="gasp-modal-backdrop" style="z-index: 10050;">
+        <div class="gasp-modal" style="max-width: 640px; width: 95%; max-height: 85vh; display: flex; flex-direction: column;" @onclick:stopPropagation="true">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <div>
+                    <h3 style="margin: 0; font-size: 16px; font-weight: 700; color: #fff;">@(req.Title ?? Heading(req))</h3>
+                    <div style="font-size: 11px; color: #727988;">Browsing this daemon's own files</div>
+                </div>
+                <button class="gasp-dots-btn" style="font-size: 18px;" @onclick="Cancel">✕</button>
+            </div>
+
+            <div style="display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap;">
+                @foreach (var place in _places) {
+                    <button class="gasp-btn-secondary" style="padding: 3px 9px; font-size: 11px;" @onclick="@(() => Go(place.Path))">@place.Label</button>
+                }
+            </div>
+
+            <div style="display: flex; gap: 6px; margin-bottom: 8px;">
+                <button class="gasp-btn-secondary" style="padding: 4px 10px;" disabled="@(_listing?.Parent == null)" @onclick="@(() => Go(_listing?.Parent))" title="Up one folder">↑</button>
+                <input class="gasp-input" style="flex: 1; background-image: none;" @bind="_pathBox" @bind:event="oninput" @onkeydown="@(e => { if (e.Key == "Enter") Go(_pathBox); })" />
+                <button class="gasp-btn-secondary" style="padding: 4px 10px;" @onclick="@(() => Go(_pathBox))">Go</button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_listing?.Error)) {
+                <div style="font-size: 12px; color: #ffb454; margin-bottom: 6px;">@_listing!.Error</div>
+            }
+
+            <div style="flex: 1; min-height: 220px; overflow-y: auto; background: #11141b; border: 1px solid #232731; border-radius: 8px;">
+                @if (_listing != null) {
+                    @foreach (var e in _listing.Entries) {
+                        bool selected = _selected.Contains(e.FullPath);
+                        <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; border-bottom: 1px solid #1a1e28; @(selected ? "background: #1d2a3a;" : "")"
+                             @onclick="@(() => Click(e, req))" @ondblclick="@(() => DoubleClick(e, req))">
+                            <span style="width: 18px;">@(e.IsDirectory ? "📁" : "🎵")</span>
+                            <span style="flex: 1; color: @(e.IsDirectory ? "#9ed8ff" : "#ddd"); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@e.Name</span>
+                            @if (!e.IsDirectory) { <span style="font-size: 11px; color: #727988;">@Size(e.Size)</span> }
+                        </div>
+                    }
+                    @if (_listing.Entries.Count == 0) {
+                        <div style="padding: 14px; font-size: 12px; color: #727988;">Nothing to show here@(req.Kind == PickKind.Folder ? " (only folders are listed)" : "").</div>
+                    }
+                    @if (_listing.Truncated) {
+                        <div style="padding: 8px 10px; font-size: 11px; color: #ffb454;">Showing the first @DirectoryListing.MaxEntries entries.</div>
+                    }
+                }
+            </div>
+
+            @if (req.Kind == PickKind.SaveFile) {
+                <input class="gasp-input" style="margin-top: 8px; background-image: none;" placeholder="File name" @bind="_fileName" @bind:event="oninput" />
+            }
+
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px;">
+                <div style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: #8b92a2;">
+                    <label style="display: flex; align-items: center; gap: 4px;"><input type="checkbox" checked="@_showHidden" @onchange="@(e => { _showHidden = (bool)(e.Value ?? false); Refresh(); })" /> Hidden</label>
+                    @if (_filters.Count > 1) {
+                        <select class="gasp-select" style="font-size: 11px; padding: 3px 8px;" @onchange="@(e => { _filterIdx = int.Parse(e.Value?.ToString() ?? "0"); Refresh(); })">
+                            @for (int i = 0; i < _filters.Count; i++) { <option value="@i" selected="@(i == _filterIdx)">@_filters[i].Label</option> }
+                        </select>
+                    }
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    @if (!string.IsNullOrEmpty(_message)) { <span style="font-size: 12px; color: #ffb454;">@_message</span> }
+                    <button class="gasp-btn-secondary" style="padding: 6px 14px;" @onclick="Cancel">Cancel</button>
+                    <button class="gasp-btn-primary" style="padding: 6px 16px;" @onclick="@(() => Confirm(req))">@ConfirmLabel(req)</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private RemoteFilePicker? _picker;
+    private DirListing? _listing;
+    private IReadOnlyList<(string Label, string Path)> _places = Array.Empty<(string, string)>();
+    private List<(string Label, string[] Patterns)> _filters = new();
+    private readonly HashSet<string> _selected = new();
+    private string _pathBox = "", _fileName = "", _message = "";
+    private bool _showHidden;
+    private int _filterIdx;
+    private PickRequest? _shown;
+
+    protected override void OnInitialized() {
+        // Only a daemon-hosted console registers this picker; with native dialogs this component stays empty.
+        _picker = Picker as RemoteFilePicker;
+        if (_picker != null) _picker.Changed += OnChanged;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(() => {
+        if (_picker?.Current is { } req && !ReferenceEquals(req, _shown)) Begin(req);
+        _shown = _picker?.Current;
+        StateHasChanged();
+    });
+
+    private void Begin(PickRequest req) {
+        _filters = FileFilter.Parse(req.Filter);
+        _filterIdx = 0;
+        _selected.Clear();
+        _message = "";
+        _fileName = req.FileName ?? "";
+        _places = DirectoryListing.QuickPlaces();
+        _showHidden = false;
+        Go(req.InitialDirectory);
+    }
+
+    private void Go(string? path) {
+        _selected.Clear();
+        _message = "";
+        _listing = DirectoryListing.List(path, ActivePatterns(), _showHidden, _picker?.Current?.Kind == PickKind.Folder);
+        _pathBox = _listing.Path;
+    }
+
+    private void Refresh() => Go(_listing?.Path);
+
+    private string[]? ActivePatterns() => _filters.Count > 0 ? _filters[Math.Min(_filterIdx, _filters.Count - 1)].Patterns : null;
+
+    private void Click(DirEntry e, PickRequest req) {
+        _message = "";
+        if (e.IsDirectory) {
+            if (req.Kind == PickKind.Folder) { _selected.Clear(); _selected.Add(e.FullPath); }
+            else Go(e.FullPath);
+            return;
+        }
+        if (req.Kind == PickKind.SaveFile) { _fileName = e.Name; return; }
+        if (req.Multiselect) { if (!_selected.Add(e.FullPath)) _selected.Remove(e.FullPath); }
+        else { _selected.Clear(); _selected.Add(e.FullPath); }
+    }
+
+    private void DoubleClick(DirEntry e, PickRequest req) {
+        if (e.IsDirectory) { Go(e.FullPath); return; }
+        if (req.Kind == PickKind.OpenFile && !req.Multiselect) { _selected.Clear(); _selected.Add(e.FullPath); Confirm(req); }
+    }
+
+    private void Confirm(PickRequest req) {
+        if (_listing == null) return;
+        switch (req.Kind) {
+            case PickKind.Folder:
+                _picker?.Complete(new[] { _selected.FirstOrDefault() ?? _listing.Path });
+                return;
+            case PickKind.SaveFile: {
+                string name = _fileName.Trim();
+                if (name.Length == 0 || name.Contains('/')) { _message = "Enter a file name."; return; }
+                if (!string.IsNullOrEmpty(req.DefaultExt) && string.IsNullOrEmpty(Path.GetExtension(name)))
+                    name += req.DefaultExt.StartsWith('.') ? req.DefaultExt : "." + req.DefaultExt;
+                string full = Path.Combine(_listing.Path, name);
+                if (File.Exists(full) && _message != "Exists - Save again to replace") { _message = "Exists - Save again to replace"; return; }
+                _picker?.Complete(new[] { full });
+                return;
+            }
+            default:
+                if (_selected.Count == 0) { _message = req.Multiselect ? "Pick one or more files." : "Pick a file."; return; }
+                _picker?.Complete(_selected.ToList());
+                return;
+        }
+    }
+
+    private void Cancel() => _picker?.Complete(null);
+
+    private static string Heading(PickRequest r) => r.Kind switch { PickKind.Folder => "Choose a folder", PickKind.SaveFile => "Save as", _ => "Choose a file" };
+    private static string ConfirmLabel(PickRequest r) => r.Kind switch {
+        PickKind.Folder => "Use this folder", PickKind.SaveFile => "Save", _ => r.Multiselect ? "Add selected" : "Open" };
+    private static string Size(long b) => b >= 1 << 20 ? $"{b / 1048576.0:F1} MB" : b >= 1024 ? $"{b / 1024.0:F0} KB" : $"{b} B";
+
+    public void Dispose() { if (_picker != null) _picker.Changed -= OnChanged; }
+}

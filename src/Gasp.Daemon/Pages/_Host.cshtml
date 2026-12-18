@@ -1,0 +1,48 @@
+@page "/"
+@namespace Gasp.Daemon.Pages
+@using Microsoft.AspNetCore.Components.Web
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+@{ Layout = null; }
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>gasp Console (remote)</title>
+    <base href="/" />
+    <link href="css/gasp-premium.css" rel="stylesheet" />
+</head>
+<body style="background-color: #121212;">
+    <div id="app">
+        <component type="typeof(Gasp.App.UI.App)" render-mode="ServerPrerendered" />
+    </div>
+
+    <div id="blazor-error-ui" style="display:none;position:fixed;bottom:0;left:0;right:0;padding:8px 12px;background:#5a1a1a;color:#fff;z-index:9999">
+        Connection to the daemon was lost. <a href="" style="color:#9cf">Reconnect</a>
+    </div>
+
+    <script src="js/sortable.min.js"></script>
+    <script src="js/gasp-dragdrop.js"></script>
+    <script src="_framework/blazor.server.js" autostart="false"></script>
+    <script>
+        // When the daemon restarts (an update, or `systemctl restart`) the old session is gone for good.
+        // Wait for it to come back, then reload into a fresh one instead of leaving a dead window.
+        (function () {
+            var timer = null;
+            function waitForDaemon() {
+                if (timer) return;
+                timer = setInterval(function () {
+                    fetch('/_gasp/health', { cache: 'no-store' }).then(function (r) {
+                        if (r.ok) { clearInterval(timer); location.reload(); }
+                    }).catch(function () { });
+                }, 2000);
+            }
+            var handler = {
+                onConnectionDown: function () { waitForDaemon(); },
+                onConnectionUp: function () { if (timer) { clearInterval(timer); timer = null; } }
+            };
+            Blazor.start({ circuit: { reconnectionHandler: handler }, reconnectionHandler: handler });
+        })();
+    </script>
+</body>
+</html>

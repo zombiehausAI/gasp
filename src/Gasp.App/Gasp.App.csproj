@@ -5,7 +5,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>gasp</AssemblyName>
     <RootNamespace>Gasp.App</RootNamespace>
-    <Version>1.0.4</Version>
+    <Version>1.1.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gasp.Core\Gasp.Core.csproj" />
+    <ProjectReference Include="..\Gasp.UI\Gasp.UI.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -23,6 +24,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Update="wwwroot\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- css/js live in Gasp.UI so every host serves the identical assets -->
+    <Content Include="..\Gasp.UI\web\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

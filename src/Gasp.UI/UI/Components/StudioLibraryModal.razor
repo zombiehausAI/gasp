@@ -5,6 +5,7 @@
 @using System.Text.Json
 @using System.Threading
 @implements IDisposable
+@inject Gasp.Linux.IFilePicker FilePicker
 @inject IMultiStationManager StationManager
 @inject IProfileManager ProfileManager
 @inject LocalMusicPlayerService LocalPlayer
@@ -3064,7 +3065,7 @@
             var ofd = new Gasp.Linux.OpenFolderDialog {
                 Title = "Select Music Folder from Local or Cloud Drive"
             };
-            if (ofd.ShowDialog() == true && !string.IsNullOrWhiteSpace(ofd.FolderName)) {
+            if (await ofd.ShowDialogAsync(FilePicker) == true && !string.IsNullOrWhiteSpace(ofd.FolderName)) {
                 string folder = ofd.FolderName;
                 if (!_configuredFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) {
                     _configuredFolders.Add(folder);
@@ -3083,7 +3084,7 @@
                 Title = "Change Music Folder Location",
                 InitialDirectory = Directory.Exists(oldFolder) ? oldFolder : null
             };
-            if (ofd.ShowDialog() == true && !string.IsNullOrWhiteSpace(ofd.FolderName)) {
+            if (await ofd.ShowDialogAsync(FilePicker) == true && !string.IsNullOrWhiteSpace(ofd.FolderName)) {
                 string newFolder = ofd.FolderName;
                 int idx = _configuredFolders.FindIndex(f => string.Equals(f, oldFolder, StringComparison.OrdinalIgnoreCase));
                 if (idx >= 0) {
@@ -3371,13 +3372,13 @@
         _showJingleDialog = true;
     }
 
-    private void BrowseJingleFile() {
+    private async Task BrowseJingleFile() {
         try {
             var ofd = new Gasp.Linux.OpenFileDialog {
                 Title = "Select Station ID or Jingle Audio File",
                 Filter = "Audio Files (*.mp3;*.wav;*.m4a;*.flac;*.ogg)|*.mp3;*.wav;*.m4a;*.flac;*.ogg"
             };
-            if (ofd.ShowDialog() == true) {
+            if (await ofd.ShowDialogAsync(FilePicker) == true) {
                 _jingleFilePath = ofd.FileName;
             }
         } catch { }
@@ -3895,14 +3896,14 @@
        General File & Dialog Operations
        ========================================================================== */
 
-    private void OpenAddAudioFilesDialog() {
+    private async Task OpenAddAudioFilesDialog() {
         try {
             var ofd = new Gasp.Linux.OpenFileDialog {
                 Title = "Add Audio Tracks to Library",
                 Filter = "All Audio Files (*.mp3;*.wav;*.m4a;*.aac;*.flac;*.wma;*.ogg)|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.wma;*.ogg|MP3 Audio (*.mp3)|*.mp3|FLAC Lossless (*.flac)|*.flac|WAV Audio (*.wav)|*.wav|M4A / AAC (*.m4a;*.aac)|*.m4a;*.aac|All Files (*.*)|*.*",
                 Multiselect = true
             };
-            if (ofd.ShowDialog() == true && ofd.FileNames.Length > 0) {
+            if (await ofd.ShowDialogAsync(FilePicker) == true && ofd.FileNames.Length > 0) {
                 CurrentPlayer.AddTracks(ofd.FileNames);
                 ShowToast($"Added {ofd.FileNames.Length} audio files to playlist.");
             }
@@ -3911,14 +3912,14 @@
         }
     }
 
-    private void OpenLoadPlaylistDialog() {
+    private async Task OpenLoadPlaylistDialog() {
         try {
             var ofd = new Gasp.Linux.OpenFileDialog {
                 Title = "Import Playlist",
                 Filter = "Playlist Files (*.m3u;*.m3u8;*.json)|*.m3u;*.m3u8;*.json|M3U Playlist (*.m3u)|*.m3u|M3U8 Playlist (*.m3u8)|*.m3u8|JSON Playlist (*.json)|*.json|All Files (*.*)|*.*",
                 InitialDirectory = LocalMusicPlayerService.GetPlaylistsDirectory()
             };
-            if (ofd.ShowDialog() == true && !string.IsNullOrWhiteSpace(ofd.FileName)) {
+            if (await ofd.ShowDialogAsync(FilePicker) == true && !string.IsNullOrWhiteSpace(ofd.FileName)) {
                 CurrentPlayer.LoadPlaylist(ofd.FileName);
                 ShowToast($"Loaded playlist '{Path.GetFileName(ofd.FileName)}'.");
             }
@@ -3927,7 +3928,7 @@
         }
     }
 
-    private void OpenSavePlaylistDialog() {
+    private async Task OpenSavePlaylistDialog() {
         try {
             var sfd = new Gasp.Linux.SaveFileDialog {
                 Title = "Save Library Playlist",
@@ -3935,7 +3936,7 @@
                 InitialDirectory = LocalMusicPlayerService.GetPlaylistsDirectory(),
                 FileName = $"StationMix_{DateTime.Now:yyyyMMdd_HHmm}.m3u8"
             };
-            if (sfd.ShowDialog() == true && !string.IsNullOrWhiteSpace(sfd.FileName)) {
+            if (await sfd.ShowDialogAsync(FilePicker) == true && !string.IsNullOrWhiteSpace(sfd.FileName)) {
                 CurrentPlayer.SavePlaylist(sfd.FileName);
                 _savedPlaylists = ScanSavedPlaylistsFast();
                 ShowToast($"Saved playlist to '{Path.GetFileName(sfd.FileName)}'.");

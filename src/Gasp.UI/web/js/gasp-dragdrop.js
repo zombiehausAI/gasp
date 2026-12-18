@@ -174,3 +174,53 @@ window.gaspDragDrop = {
         }
     }
 };
+
+
+// Host helpers. A console window can be on a different machine from the daemon it shows, so
+// links must be opened and text copied on the *window's* side, and "localhost" in a daemon-
+// generated URL means the daemon, not this machine.
+window.gaspHost = {
+    // Loopback hosts in a URL built by the daemon really mean "the machine this page came from".
+    fixUrl: function (url) {
+        try {
+            var u = new URL(url);
+            var loop = ['localhost', '127.0.0.1', '[::1]', '::1'];
+            if (loop.indexOf(u.hostname) >= 0 && loop.indexOf(location.hostname) < 0) {
+                u.hostname = location.hostname;
+                return u.toString();
+            }
+        } catch (e) { }
+        return url;
+    },
+    open: function (url) {
+        url = window.gaspHost.fixUrl(url);
+        // The desktop console's remote window hands links to the system browser; a plain browser opens a tab.
+        if (window.external && typeof window.external.sendMessage === 'function') {
+            window.external.sendMessage('gasp-open:' + url);
+        } else {
+            window.open(url, '_blank', 'noopener');
+        }
+    },
+    copy: async function (text) {
+        text = window.gaspHost.fixUrl(text);
+        try {
+            if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return; }
+        } catch (e) { }
+        // Plain-HTTP pages (a daemon on the LAN) have no clipboard API; fall back to a selection copy.
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); } catch (e) { }
+        document.body.removeChild(ta);
+    }
+};
+
+// Photino has no "new window" handling, so in the desktop console's remote window send
+// target=_blank links to the system browser instead of silently dropping them.
+document.addEventListener('click', function (ev) {
+    if (!(window.external && typeof window.external.sendMessage === 'function')) return;
+    var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (!a || a.target !== '_blank' || !/^https?:/i.test(a.href)) return;
+    ev.preventDefault();
+    window.gaspHost.open(a.href);
+}, true);

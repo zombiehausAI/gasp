@@ -15,10 +15,17 @@ namespace Gasp.App {
         public static void Main(string[] args) {
             string gaspDir = GaspServiceRegistration.EnsureUserDataDirectories();
 
+            // `gasp connect <daemon>` and friends: a window onto a remote daemon, no local engine.
+            int? remote = RemoteConsole.TryRun(args, gaspDir);
+            if (remote.HasValue) { Environment.ExitCode = remote.Value; return; }
+
             // One gasp/gaspd per user (multiple stations live inside one instance).
             _instanceLock = SingleInstanceLock.TryAcquire(gaspDir);
             if (_instanceLock == null) {
+                // A daemon already owns this machine's engine: manage it from this console instead.
+                if (RemoteConsole.TryAttachToLocalDaemon(gaspDir)) return;
                 Console.Error.WriteLine("[gasp] gasp or gaspd is already running; only one instance is allowed.");
+                Console.Error.WriteLine("[gasp] To manage a running daemon from here: gaspd admin enable, restart gaspd, then start gasp again.");
                 return;
             }
 

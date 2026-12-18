@@ -14,6 +14,8 @@
 @using System.Text.Json
 @using System.Net.Http
 @inject IProfileManager ProfileManager
+@inject Gasp.Admin.ConsoleHostInfo HostInfo
+@inject Gasp.Linux.IFilePicker FilePicker
 @inject HttpStreamServer StreamServer
 @inject BroadcastHub Hub
 @inject ProcessLoopbackCapture Capture
@@ -719,6 +721,13 @@
 
 <!-- Top Header Bar -->
 <UpdateBanner />
+<FilePickerHost />
+@if (!string.IsNullOrEmpty(_hostNotice)) {
+    <div style="position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 10060; background: #1b2230; border: 1px solid #2c3a52; color: #dfe8f5; padding: 10px 14px; border-radius: 8px; font-size: 13px; max-width: 80vw; box-shadow: 0 6px 24px rgba(0,0,0,0.5); display: flex; gap: 12px; align-items: center;">
+        <span style="word-break: break-all;">@_hostNotice</span>
+        <button class="gasp-dots-btn" @onclick="@(() => _hostNotice = "")">✕</button>
+    </div>
+}
 <header class="gasp-topbar">
     <div style="display: flex; align-items: center; gap: 14px;">
         <button class="gasp-menu-btn" title="Add Cards / Layout" @onclick="@(() => ShowAddCardMenu = !ShowAddCardMenu)">
@@ -1572,7 +1581,7 @@
         StateHasChanged();
     }
 
-    private void ExportCurrentProfile() {
+    private async Task ExportCurrentProfile() {
         try {
             SaveCardLayout();
             var sfd = new Gasp.Linux.SaveFileDialog {
@@ -1580,7 +1589,7 @@
                 Filter = "Gasp Profile (*.json)|*.json|All files (*.*)|*.*",
                 Title = "Export Stream Profile"
             };
-            if (sfd.ShowDialog() == true) {
+            if (await sfd.ShowDialogAsync(FilePicker) == true) {
                 ProfileManager.ExportProfile(ProfileManager.CurrentProfile.ProfileName, sfd.FileName);
                 ProfileModalMessage = $"Exported profile to {System.IO.Path.GetFileName(sfd.FileName)}!";
             }
@@ -1590,13 +1599,13 @@
         StateHasChanged();
     }
 
-    private void ImportProfileFromFile() {
+    private async Task ImportProfileFromFile() {
         try {
             var ofd = new Gasp.Linux.OpenFileDialog {
                 Filter = "Gasp Profile (*.json)|*.json|All files (*.*)|*.*",
                 Title = "Import Stream Profile"
             };
-            if (ofd.ShowDialog() == true) {
+            if (await ofd.ShowDialogAsync(FilePicker) == true) {
                 if (ProfileManager.ImportProfile(ofd.FileName, out var importedName)) {
                     RefreshProfileList();
                     SwitchToProfile(importedName);
@@ -1712,7 +1721,7 @@
         RefreshWindows();
         Devices = MicService.GetDevices();
         RenderDevices = ProcessLoopbackCapture.GetRenderDevices().ToList();
-        LocalAudioRouting.RestoreAllMuted();
+        if (!HostInfo.IsDaemonHosted) LocalAudioRouting.RestoreAllMuted();
         CheckVirtualDeviceStatus();
 
         // Load persisted card layout from current profile (card-playlist removed by default)
@@ -3468,7 +3477,7 @@
             var ofd = new Gasp.Linux.OpenFolderDialog {
                 Title = "Add Music Folder to Library"
             };
-            if (ofd.ShowDialog() == true) {
+            if (await ofd.ShowDialogAsync(FilePicker) == true) {
                 IsScanningLibrary = true;
                 ScanScannedCount = 0;
                 ScanTotalCount = 0;
@@ -3673,14 +3682,14 @@
         InvokeAsync(StateHasChanged);
     }
 
-    private void OpenAddAudioFilesDialog() {
+    private async Task OpenAddAudioFilesDialog() {
         try {
             var ofd = new Gasp.Linux.OpenFileDialog {
                 Title = "Add Audio Files to Playlist",
                 Filter = "Audio Files (*.mp3;*.wav;*.m4a;*.aac;*.flac;*.wma;*.aiff)|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.wma;*.aiff|All Files (*.*)|*.*",
                 Multiselect = true
             };
-            if (ofd.ShowDialog() == true) {
+            if (await ofd.ShowDialogAsync(FilePicker) == true) {
                 ActivePlayer.AddTracks(ofd.FileNames);
             }
         } catch (Exception ex) {
@@ -3688,12 +3697,12 @@
         }
     }
 
-    private void OpenAddAudioFolderDialog() {
+    private async Task OpenAddAudioFolderDialog() {
         try {
             var ofd = new Gasp.Linux.OpenFolderDialog {
                 Title = "Add Music Folder to Playlist"
             };
-            if (ofd.ShowDialog() == true && !string.IsNullOrWhiteSpace(ofd.FolderName)) {
+            if (await ofd.ShowDialogAsync(FilePicker) == true && !string.IsNullOrWhiteSpace(ofd.FolderName)) {
                 _ = Task.Run(async () => {
                     try {
                         await ActivePlayer.AddDirectoryAsync(ofd.FolderName, true);
@@ -3773,7 +3782,7 @@
         }
     }
 
-    private void OpenSavePlaylistDialog() {
+    private async Task OpenSavePlaylistDialog() {
         try {
             var userDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var playlistDir = Path.Combine(userDir, ".gasp", "playlists");
@@ -3784,7 +3793,7 @@
                 DefaultExt = ".m3u",
                 FileName = $"Playlist_{DateTime.Now:yyyyMMdd_HHmm}.m3u"
             };
-            if (sfd.ShowDialog() == true) {
+            if (await sfd.ShowDialogAsync(FilePicker) == true) {
                 ActivePlayer.SavePlaylist(sfd.FileName);
                 _consoleSelectedPlaylist = Path.GetFileName(sfd.FileName);
                 RefreshConsoleSavedPlaylists();
@@ -3794,7 +3803,7 @@
         }
     }
 
-    private void OpenLoadPlaylistDialog() {
+    private async Task OpenLoadPlaylistDialog() {
         try {
             var userDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var playlistDir = Path.Combine(userDir, ".gasp", "playlists");
@@ -3803,7 +3812,7 @@
                 InitialDirectory = Directory.Exists(playlistDir) ? playlistDir : userDir,
                 Filter = "Playlists (*.m3u;*.m3u8;*.json)|*.m3u;*.m3u8;*.json|All Files (*.*)|*.*"
             };
-            if (ofd.ShowDialog() == true) {
+            if (await ofd.ShowDialogAsync(FilePicker) == true) {
                 ActivePlayer.LoadPlaylist(ofd.FileName);
                 _consoleSelectedPlaylist = Path.GetFileName(ofd.FileName);
                 RefreshConsoleSavedPlaylists();
@@ -3961,10 +3970,14 @@
         _dotNetRef?.Dispose();
         _refreshTimer?.Dispose();
         _vuTimer?.Dispose();
-        _broadcastCts?.Cancel();
-        MicService.SetVirtualOutputDevice(null);
-        MicService.StopMonitoringPlayback();
-        LocalAudioRouting.RestoreAllMuted();
+        // A daemon-hosted window is only a view onto an engine that must keep running,
+        // so closing it must not cancel the broadcast, drop monitoring or un-mute apps.
+        if (!HostInfo.IsDaemonHosted) {
+            _broadcastCts?.Cancel();
+            MicService.SetVirtualOutputDevice(null);
+            MicService.StopMonitoringPlayback();
+            LocalAudioRouting.RestoreAllMuted();
+        }
         ProfileManager.SaveProfile(ProfileManager.CurrentProfile);
     }
 
@@ -9584,8 +9597,45 @@
         StateHasChanged();
     }
 
+    // Shown for things that only make sense on the daemon's own machine (opening a folder or a terminal).
+    private string _hostNotice = "";
+    private CancellationTokenSource? _hostNoticeCts;
+
+    private void ShowHostNotice(string text) {
+        _hostNotice = text;
+        _hostNoticeCts?.Cancel();
+        _hostNoticeCts = new CancellationTokenSource();
+        var token = _hostNoticeCts.Token;
+        _ = Task.Delay(9000, token).ContinueWith(t => {
+            if (t.IsCanceled) return;
+            _hostNotice = "";
+            _ = InvokeAsync(StateHasChanged);
+        });
+        StateHasChanged();
+    }
+
+    /// <summary>Opens a folder in the file manager; on a daemon there is no file manager in front of the user, so say where it is.</summary>
+    private void OpenFolderOnHost(string path) {
+        if (HostInfo.IsDaemonHosted) {
+            ShowHostNotice($"That folder is on the daemon: {path}");
+            _ = JSRuntime.InvokeVoidAsync("gaspHost.copy", path);   // path copied for convenience
+            return;
+        }
+        try {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                FileName = path,
+                UseShellExecute = true
+            });
+        } catch { }
+    }
+
     private void OpenInBrowser(string url) {
         if (string.IsNullOrWhiteSpace(url)) return;
+        if (HostInfo.IsDaemonHosted) {
+            // Open it on this window's machine, not on the daemon's.
+            _ = JSRuntime.InvokeVoidAsync("gaspHost.open", url);
+            return;
+        }
         try {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
                 FileName = url,
@@ -9610,7 +9660,7 @@
 
     private async Task CopyWingetCommand() {
         try {
-            await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", FFmpegService.GetPackageInstallCommand());
+            await JSRuntime.InvokeVoidAsync("gaspHost.copy", FFmpegService.GetPackageInstallCommand());
             CopiedWinget = true;
             StateHasChanged();
             _ = Task.Delay(2000).ContinueWith(_ => {
@@ -9621,6 +9671,10 @@
     }
 
     private void LaunchTerminalInstall() {
+        if (HostInfo.IsDaemonHosted) {
+            ShowHostNotice("Run this in a terminal on the daemon's machine: " + FFmpegService.GetPackageInstallCommand());
+            return;
+        }
         try {
             string cmd = $"echo 'Installing FFmpeg for Gasp...'; {FFmpegService.GetPackageInstallCommand()}; echo; read -p 'Press Enter to close...'";
             foreach (var term in new[] { "x-terminal-emulator", "konsole", "gnome-terminal", "kitty", "alacritty", "xfce4-terminal", "xterm" }) {
@@ -9662,10 +9716,7 @@
             if (!System.IO.Directory.Exists(assetsDir)) {
                 System.IO.Directory.CreateDirectory(assetsDir);
             }
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
-                FileName = assetsDir,
-                UseShellExecute = true
-            });
+            OpenFolderOnHost(assetsDir);
         } catch { }
     }
 
@@ -9684,10 +9735,7 @@
             if (!System.IO.Directory.Exists(path)) {
                 System.IO.Directory.CreateDirectory(path);
             }
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
-                FileName = path,
-                UseShellExecute = true
-            });
+            OpenFolderOnHost(path);
         } catch { }
     }
 
@@ -9875,10 +9923,7 @@
                 ? Path.Combine(userProfile, ".gasp", "recordings") 
                 : _archiverConfig.OutputFolder;
             if (!Directory.Exists(recDir)) Directory.CreateDirectory(recDir);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
-                FileName = recDir,
-                UseShellExecute = true
-            });
+            OpenFolderOnHost(recDir);
         } catch { }
     }
 
@@ -9889,7 +9934,7 @@
     private async Task CopyLyricsObsPath() {
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string path = Path.Combine(userProfile, ".gasp", "obs", "lyrics.txt");
-        await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", path);
+        await JSRuntime.InvokeVoidAsync("gaspHost.copy", path);
     }
 
     private void OpenObsFolder() {
@@ -9897,16 +9942,13 @@
             var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string obsDir = Path.Combine(userProfile, ".gasp", "obs");
             if (!Directory.Exists(obsDir)) Directory.CreateDirectory(obsDir);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
-                FileName = obsDir,
-                UseShellExecute = true
-            });
+            OpenFolderOnHost(obsDir);
         } catch { }
     }
 
     private async Task CopyObsOverlayUrl() {
         string url = $"http://localhost:{ProfileManager.CurrentProfile.Port}/overlay";
-        await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", url);
+        await JSRuntime.InvokeVoidAsync("gaspHost.copy", url);
     }
 
     private void ExportTrackLogCsv() {
@@ -9919,10 +9961,7 @@
                 sb.AppendLine($"\"{item.Time:yyyy-MM-dd HH:mm:ss}\",\"{item.Title.Replace("\"", "\"\"")}\",\"{item.Artist.Replace("\"", "\"\"")}\"");
             }
             File.WriteAllText(csvPath, sb.ToString());
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
-                FileName = Path.GetDirectoryName(csvPath)!,
-                UseShellExecute = true
-            });
+            OpenFolderOnHost(Path.GetDirectoryName(csvPath)!);
         } catch { }
     }
 

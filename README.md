@@ -52,6 +52,16 @@ It ships as two programs that share one engine:
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/images/console.webp" alt="The gasp console: multi-input mixer, master VU meters, encoding and broadcast controls" width="100%" />
+</p>
+
+*The console: mixer, master VU, encoding and the on-air controls. The same UI runs locally or, through a remote window, on a daemon.*
+
+---
+
 ## Key Features
 
 ### 🎚️ Modular Studio Console
@@ -234,12 +244,54 @@ You can also grab just the small standalone `install.sh` from a release and run 
 
 The console checks GitHub releases in the background and shows a banner when a newer version exists. Nothing is installed automatically: choose **Download & install** (with a progress bar; the tarball's SHA-256 is verified) or **Later** to dismiss it for that version. You can also update from Settings → Updates, or with `gasp-install update`. After an update, restart gasp to run the new version.
 
+#### Running gaspd and managing it remotely
+
+`gasp` is the console; `gaspd` is the same engine with no window, for a machine that just broadcasts (a server, a Raspberry Pi, a box in a rack). You manage a daemon **from the console**, on the same machine or a different one: the console looks and works exactly the same, because the daemon serves the console's own UI to it.
+
+You don't have to use a daemon at all. Just run `gasp` and it hosts everything itself.
+
+**1. On the daemon's machine**, start it and turn on remote management (it is off by default):
+
+```bash
+systemctl --user enable --now gaspd       # run the daemon (starts with your session)
+gaspd admin enable --bind 0.0.0.0         # allow other machines (default is this machine only)
+gaspd key add "my-laptop"                 # prints an API key, once. Copy it.
+systemctl --user restart gaspd            # apply the admin setting
+```
+
+Run `loginctl enable-linger $USER` if the daemon should keep running when you're logged out.
+
+**2. On the machine you'll manage it from**, open the console → **Settings → Remote Daemons**, enter a name, the daemon's address (`studio.lan`, `192.168.1.20:9697`, or `https://…`) and the key, and press **Add**. **Open** shows that daemon's console in its own window. Add as many daemons as you like and open several at once, one window each. The same works from a terminal: `gasp connections add Studio studio.lan gasp_…` then `gasp connect Studio`.
+
+<p align="center">
+  <img src="docs/images/remote-daemons.webp" alt="Settings, Remote Daemons: a list of saved daemons with Open, Test, Edit and Remove, and a form to add another" width="560" />
+</p>
+
+Keys are per person or device: `gaspd key list` shows them (and when each was last used), `gaspd key revoke <name>` removes one. Every connection needs a key, including from the same machine.
+
+If you start `gasp` on a machine where `gaspd` is already running, it opens the daemon's console instead of refusing to start.
+
+**Security.** The remote console sits on its own port (default 9697, separate from the listener stream) and refuses everything without a valid key. Keys are stored only as hashes on the daemon. On a trusted LAN or VPN plain HTTP is workable, but a key sent over plain HTTP can be read by anyone on the network, so the console warns you. For anything else enable HTTPS:
+
+```bash
+gaspd admin tls --cert studio.pfx --password '…'      # then restart gaspd
+```
+
+A self-signed certificate is fine: the console shows its fingerprint and, once you confirm it matches, pins it (`gasp connections trust <name>`). From then on it only connects while the daemon presents that exact certificate. `gaspd admin status` shows the current settings.
+
+Things that happen "on this computer" behave sensibly in a remote window: file and folder pickers browse the **daemon's** files, links open in **your** browser, and "open folder" shows the path on the daemon instead of opening a file manager there. After an update, **Restart now** restarts the daemon and the window reconnects by itself.
+
+<p align="center">
+  <img src="docs/images/file-picker.webp" alt="The in-window folder picker browsing the daemon's own files" width="560" />
+</p>
+
 #### Troubleshooting
 
 - **`gasp: command not found`**: `~/.local/bin` isn't on your `PATH` (see step 3).
 - **Window doesn't open / WebKit error**: install WebKitGTK 4.1 (`gasp-install deps` shows the command).
 - **No audio / capture errors**: install `pulseaudio-utils`, make sure PipeWire-Pulse or PulseAudio is running, then use **Setup Virtual Device** in the Audio Routing card.
-- **"already running"**: gasp or gaspd is already running for your user; stop it first.
+- **"already running"**: gasp or gaspd is already running for your user. If it is `gaspd` with the remote console enabled, `gasp` opens its console automatically; otherwise see "Running gaspd" above.
+- **Remote window says it can't reach the daemon**: check `gaspd admin status` (enabled? which address?), that the port is reachable from your machine, and that the key still exists in `gaspd key list`.
 
 #### Building from source instead
 

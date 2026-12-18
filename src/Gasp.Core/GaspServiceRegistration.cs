@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System;
 using System.IO;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,6 +38,9 @@ namespace Gasp {
         }
 
         public static IServiceCollection AddGaspCoreServices(this IServiceCollection services) {
+            services.TryAddSingleton(new Gasp.Admin.ConsoleHostInfo());
+            services.TryAddSingleton<Gasp.Linux.IFilePicker, Gasp.Linux.NativeFilePicker>();
+
             // Configuration
             services.AddSingleton<IProfileManager, ProfileManager>();
             services.AddSingleton<IThemeService, ThemeService>();
@@ -47,8 +51,8 @@ namespace Gasp {
             services.AddSingleton<VoiceChangerProcessor>();
             services.AddSingleton<MultiFormatTranscoder>();
             services.AddSingleton<AudioDuckingMixer>();
-            services.AddTransient<ProcessLoopbackCapture>();
-            services.AddTransient<MicrophoneCaptureService>();
+            services.AddSingleton<ProcessLoopbackCapture>();
+            services.AddSingleton<MicrophoneCaptureService>();
             services.AddSingleton<LocalAudioRoutingService>();
             services.AddSingleton<VirtualAudioDeviceService>();
             services.AddSingleton<DualDeckMixerService>();
@@ -93,6 +97,7 @@ namespace Gasp {
             services.AddSingleton<IUpdateService, UpdateService>();
             services.AddSingleton<UpdateCoordinator>();
             services.AddSingleton<AppRestartService>();
+            services.AddSingleton(_ => new Gasp.Admin.ConnectionStore(EnsureUserDataDirectories()));
 
             // Plugins
             services.AddSingleton<PluginLoader>();

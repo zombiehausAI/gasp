@@ -11,6 +11,8 @@
 @inject PiperVoiceService PiperService
 @inject KokoroVoiceService KokoroService
 @inject IJSRuntime JSRuntime
+@inject Gasp.Admin.ConnectionStore Connections
+@inject Gasp.Admin.ConsoleHostInfo HostInfo
 @implements IDisposable
 
 @if (IsOpen) {
@@ -38,6 +40,11 @@
                 <button class="gasp-btn-secondary @(ActiveTab == "updates" ? "active" : "")" style="@(ActiveTab == "updates" ? "background: #272b34; color: #00d2ff; border-color: #00d2ff;" : "")" @onclick="@(() => ActiveTab = "updates")">
                     Updates
                 </button>
+                @if (!HostInfo.IsDaemonHosted) {
+                    <button class="gasp-btn-secondary @(ActiveTab == "remote" ? "active" : "")" style="@(ActiveTab == "remote" ? "background: #272b34; color: #00d2ff; border-color: #00d2ff;" : "")" @onclick="@(() => OpenRemoteTab())">
+                        Remote Daemons
+                    </button>
+                }
                 <button class="gasp-btn-secondary @(ActiveTab == "audio" ? "active" : "")" style="@(ActiveTab == "audio" ? "background: #272b34; color: #00d2ff; border-color: #00d2ff;" : "")" @onclick="@(() => ActiveTab = "audio")">
                     Audio Driver
                 </button>
@@ -449,7 +456,7 @@
                                 <progress style="width: 100%; margin-top: 8px;"></progress>
                                 <div style="font-size: 12px; color: #ccc;">Installing…</div>
                             } else if (Updates.Phase == UpdatePhase.Installed) {
-                                <div style="margin-top: 8px; font-size: 12px; color: #44ff44;">Installed. Restart gasp to start using it.</div>
+                                <div style="margin-top: 8px; font-size: 12px; color: #44ff44;">Installed. Restart @(HostInfo.IsDaemonHosted ? "the daemon" : "gasp") to start using it.</div>
                                 @if (!string.IsNullOrEmpty(_restartError)) {
                                     <div style="margin-top: 6px; font-size: 12px; color: #ff7a7a;">@_restartError</div>
                                 }
@@ -469,6 +476,63 @@
 
                     <div style="font-size: 12px; color: #727988; line-height: 1.5;">
                         Gasp checks for updates in the background and only notifies you; nothing is installed unless you choose to. Updates install into your user folder (no root needed).
+                    </div>
+                </div>
+            } else if (ActiveTab == "remote" && !HostInfo.IsDaemonHosted) {
+                <!-- Remote daemons -->
+                <div style="background: #161922; border: 1px solid #282f3e; border-radius: 10px; padding: 16px;">
+                    <div style="font-size: 12px; color: #727988; line-height: 1.5; margin-bottom: 14px;">
+                        Manage a gasp daemon (<code>gaspd</code>) running on another machine with this same console.
+                        Create a key on that machine with <code>gaspd key add &lt;name&gt;</code>, then add it here. Each connection opens in its own window; you can open several at once.
+                    </div>
+
+                    @if (_remoteConns.Count == 0) {
+                        <div style="font-size: 13px; color: #8b92a2; padding: 10px 0;">No remote daemons yet.</div>
+                    }
+                    @foreach (var c in _remoteConns) {
+                        <div style="background: #11141b; border: 1px solid #232731; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                                <div style="min-width: 0;">
+                                    <div style="font-size: 13px; font-weight: 700; color: #fff;">@c.Name @if (c.IsLocal) { <span style="font-size: 10px; color: #00d2ff; font-weight: 700; margin-left: 6px;">THIS COMPUTER</span> }</div>
+                                    <div style="font-size: 11px; color: #727988; overflow: hidden; text-overflow: ellipsis;">@c.Url</div>
+                                </div>
+                                <div style="display: flex; gap: 6px; flex-shrink: 0;">
+                                    <button class="gasp-btn-primary" style="padding: 5px 12px;" @onclick="@(() => OpenRemote(c))">Open</button>
+                                    <button class="gasp-btn-secondary" style="padding: 5px 10px;" @onclick="@(() => TestRemote(c))">Test</button>
+                                    <button class="gasp-btn-secondary" style="padding: 5px 10px;" @onclick="@(() => EditRemote(c))">Edit</button>
+                                    <button class="gasp-btn-secondary" style="padding: 5px 10px; color: #ff7a7a;" @onclick="@(() => RemoveRemote(c))">Remove</button>
+                                </div>
+                            </div>
+                            @if (Gasp.Admin.ConnectionStore.IsPlainHttpOverNetwork(c)) {
+                                <div style="margin-top: 6px; font-size: 11px; color: #ffb454;">⚠ Plain HTTP over the network: the API key can be read by anyone on that network. Use https, or a trusted LAN/VPN.</div>
+                            }
+                            @if (_remoteStatus.TryGetValue(c.Id, out var st)) {
+                                <div style="margin-top: 6px; font-size: 12px; color: @(st.ok ? "#44ff44" : "#ff7a7a");">@st.msg</div>
+                            }
+                            @if (_remoteTrust.TryGetValue(c.Id, out var fp)) {
+                                <div style="margin-top: 6px; font-size: 11px; color: #c9d1e0; word-break: break-all;">Certificate SHA-256: <code>@Gasp.Admin.ConnectionStore.FormatFingerprint(fp)</code></div>
+                                <div style="margin-top: 4px; font-size: 11px; color: #8b92a2;">Check this matches the certificate on the daemon before trusting it. From then on this connection only works with that exact certificate.</div>
+                                <button class="gasp-btn-secondary" style="margin-top: 6px; padding: 4px 12px;" @onclick="@(() => TrustCert(c))">Trust this certificate</button>
+                            }
+                        </div>
+                    }
+
+                    <div style="border-top: 1px solid #232731; margin-top: 12px; padding-top: 12px;">
+                        <div style="font-size: 11px; font-weight: 800; color: #8b92a2; letter-spacing: 0.5px; margin-bottom: 8px;">@(_remoteEditId == null ? "ADD A DAEMON" : "EDIT CONNECTION")</div>
+                        <div style="display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; margin-bottom: 8px;">
+                            <input class="gasp-input" style="background-image: none;" placeholder="Name (e.g. Studio)" @bind="_remoteName" @bind:event="oninput" />
+                            <input class="gasp-input" style="background-image: none;" placeholder="Address (e.g. studio.lan or https://host:9697)" @bind="_remoteUrl" @bind:event="oninput" />
+                        </div>
+                        <input class="gasp-input" style="width: 100%; box-sizing: border-box; background-image: none;" type="password" autocomplete="off" placeholder="API key (gasp_…)" @bind="_remoteKey" @bind:event="oninput" />
+                        @if (!string.IsNullOrEmpty(_remoteError)) {
+                            <div style="margin-top: 8px; font-size: 12px; color: #ff7a7a;">@_remoteError</div>
+                        }
+                        <div style="display: flex; gap: 8px; margin-top: 10px;">
+                            <button class="gasp-btn-primary" style="padding: 6px 14px;" @onclick="SaveRemote" disabled="@_remoteBusy">@(_remoteEditId == null ? "Add" : "Save")</button>
+                            @if (_remoteEditId != null) {
+                                <button class="gasp-btn-secondary" style="padding: 6px 14px;" @onclick="ClearRemoteForm">Cancel</button>
+                            }
+                        </div>
                     </div>
                 </div>
             } else if (ActiveTab == "audio") {
@@ -550,6 +614,90 @@
         PiperService.OnStatusChanged -= HandlePiperStatusChanged;
         KokoroService.OnStatusChanged -= HandlePiperStatusChanged;
         Updates.Changed -= HandlePiperStatusChanged;
+    }
+
+    // ---- Remote daemons ----
+    private List<Gasp.Admin.RemoteConnection> _remoteConns = new();
+    private readonly Dictionary<string, (bool ok, string msg)> _remoteStatus = new();
+    private string? _remoteEditId;
+    private string _remoteName = "", _remoteUrl = "", _remoteKey = "", _remoteError = "";
+    private bool _remoteBusy;
+    private readonly Dictionary<string, string> _remoteTrust = new();   // connection id -> certificate fingerprint awaiting confirmation
+
+    private void ApplyTestResult(Gasp.Admin.RemoteConnection c, Gasp.Admin.ConnectionTestResult r) {
+        if (r.CertUntrusted && r.CertFingerprint != null) _remoteTrust[c.Id] = r.CertFingerprint; else _remoteTrust.Remove(c.Id);
+        _remoteStatus[c.Id] = (r.KeyAccepted, r.KeyAccepted ? $"✓ Connected to gasp {r.DaemonVersion} as key '{r.KeyName}'" : r.Message);
+    }
+
+    private void TrustCert(Gasp.Admin.RemoteConnection c) {
+        if (!_remoteTrust.TryGetValue(c.Id, out var fp)) return;
+        var full = Connections.Find(c.Id);
+        if (full == null) return;
+        full.TrustedCertSha256 = fp;
+        Connections.Save(full);
+        _remoteTrust.Remove(c.Id);
+        _remoteConns = Connections.List().ToList();
+        _ = TestRemote(full);
+    }
+
+    private void OpenRemoteTab() {
+        ActiveTab = "remote";
+        _remoteConns = Connections.List().ToList();
+    }
+
+    private void ClearRemoteForm() {
+        _remoteEditId = null; _remoteName = _remoteUrl = _remoteKey = _remoteError = "";
+    }
+
+    private void EditRemote(Gasp.Admin.RemoteConnection c) {
+        _remoteEditId = c.Id; _remoteName = c.Name; _remoteUrl = c.Url; _remoteKey = c.Key; _remoteError = "";
+    }
+
+    private async Task SaveRemote() {
+        _remoteError = "";
+        _remoteBusy = true;
+        try {
+            var prev = _remoteEditId != null ? Connections.Find(_remoteEditId) : null;
+            var c = new Gasp.Admin.RemoteConnection {
+                Id = _remoteEditId ?? "", Name = _remoteName, Url = _remoteUrl, Key = _remoteKey,
+                IsLocal = prev?.IsLocal ?? false, TrustedCertSha256 = prev?.TrustedCertSha256   // an edit must not drop these
+            };
+            c.Url = Gasp.Admin.ConnectionStore.NormalizeUrl(c.Url);
+            var saved = Connections.Save(c);
+            _remoteConns = Connections.List().ToList();
+            ClearRemoteForm();
+            // Tell the user straight away whether it works; a typo'd key is the usual problem.
+            var r = await Gasp.Admin.ConnectionStore.TestAsync(saved);
+            ApplyTestResult(saved, r);
+        } catch (Exception ex) {
+            _remoteError = ex.Message;
+        } finally {
+            _remoteBusy = false;
+        }
+    }
+
+    private async Task TestRemote(Gasp.Admin.RemoteConnection c) {
+        _remoteStatus[c.Id] = (true, "Testing…");
+        StateHasChanged();
+        var r = await Gasp.Admin.ConnectionStore.TestAsync(c);
+        ApplyTestResult(c, r);
+    }
+
+    private async Task OpenRemote(Gasp.Admin.RemoteConnection c) {
+        var r = await Gasp.Admin.ConnectionStore.TestAsync(c);
+        if (!r.KeyAccepted) {
+            ApplyTestResult(c, r);
+            return;
+        }
+        string? err = Gasp.Admin.RemoteConsoleLauncher.Open(c);
+        _remoteStatus[c.Id] = err == null ? (true, "Opened in a new window.") : (false, err);
+    }
+
+    private void RemoveRemote(Gasp.Admin.RemoteConnection c) {
+        Connections.Remove(c.Id);
+        _remoteStatus.Remove(c.Id);
+        if (_remoteEditId == c.Id) ClearRemoteForm();
+        _remoteConns = Connections.List().ToList();
     }
 
     private void SaveAiSettings() {

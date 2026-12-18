@@ -98,6 +98,15 @@ namespace Gasp.Linux {
         public string[] FileNames { get; private set; } = Array.Empty<string>();
         public bool Multiselect { get; set; }
 
+        /// <summary>Same dialog, shown through <paramref name="picker"/> (native here, in-UI on a daemon).</summary>
+        public async System.Threading.Tasks.Task<bool?> ShowDialogAsync(IFilePicker picker) {
+            var r = await picker.PickAsync(new PickRequest(PickKind.OpenFile, Title, Filter, InitialDirectory, null, Multiselect, null));
+            if (r == null || r.Count == 0) return false;
+            FileNames = r.ToArray();
+            FileName = FileNames[0];
+            return true;
+        }
+
         public bool? ShowDialog() {
             const string sep = "\u001f";
             var (code, output) = DialogRunner.Pick("open", Title, InitialDirectory, null, Filter, Multiselect, sep);
@@ -116,6 +125,13 @@ namespace Gasp.Linux {
         public string? DefaultExt { get; set; }
         public string FileName { get; set; } = string.Empty;
 
+        public async System.Threading.Tasks.Task<bool?> ShowDialogAsync(IFilePicker picker) {
+            var r = await picker.PickAsync(new PickRequest(PickKind.SaveFile, Title, Filter, InitialDirectory, FileName, false, DefaultExt));
+            if (r == null || r.Count == 0) return false;
+            FileName = r[0];
+            return true;
+        }
+
         public bool? ShowDialog() {
             var (code, output) = DialogRunner.Pick("save", Title, InitialDirectory, FileName, Filter, false, "\u001f");
             if (code != 0 || string.IsNullOrWhiteSpace(output)) return false;
@@ -133,6 +149,13 @@ namespace Gasp.Linux {
         public string? Title { get; set; }
         public string? InitialDirectory { get; set; }
         public string FolderName { get; set; } = string.Empty;
+
+        public async System.Threading.Tasks.Task<bool?> ShowDialogAsync(IFilePicker picker) {
+            var r = await picker.PickAsync(new PickRequest(PickKind.Folder, Title, null, InitialDirectory, null, false, null));
+            if (r == null || r.Count == 0) return false;
+            FolderName = r[0];
+            return true;
+        }
 
         public bool? ShowDialog() {
             var (code, output) = DialogRunner.Pick("folder", Title, InitialDirectory, null, null, false, "\u001f");
@@ -189,6 +212,72 @@ namespace Gasp.Linux {
                     return;
                 } catch { }
             }
+        }
+    }
+}
+
+
+namespace Gasp.Linux {
+    public enum PickKind { Folder, OpenFile, SaveFile }
+
+    /// <param name="Filter">Windows-style: "Audio (*.mp3;*.wav)|*.mp3;*.wav|All (*.*)|*.*"</param>
+    public sealed record PickRequest(PickKind Kind, string? Title, string? Filter, string? InitialDirectory,
+                                     string? FileName, bool Multiselect, string? DefaultExt);
+
+    /// <summary>
+    /// Asks the user to choose a file or folder. On the local console this is the native dialog;
+    /// in a daemon-hosted console it is an in-UI browser of the daemon's own filesystem, because a
+    /// native dialog would open on the daemon's machine, not in front of the person using it.
+    /// </summary>
+    public interface IFilePicker {
+        /// <returns>The chosen path(s), or null/empty when cancelled.</returns>
+        System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string>?> PickAsync(PickRequest request);
+    }
+
+    public sealed class NativeFilePicker : IFilePicker {
+        public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string>?> PickAsync(PickRequest r) =>
+            // The native dialog blocks until closed; keep that off the UI thread.
+            System.Threading.Tasks.Task.Run<System.Collections.Generic.IReadOnlyList<string>?>(() => {
+                switch (r.Kind) {
+                    case PickKind.Folder: {
+                        var d = new OpenFolderDialog { Title = r.Title, InitialDirectory = r.InitialDirectory };
+                        return d.ShowDialog() == true && !string.IsNullOrWhiteSpace(d.FolderName) ? new[] { d.FolderName } : null;
+                    }
+                    case PickKind.SaveFile: {
+                        var d = new SaveFileDialog { Title = r.Title, Filter = r.Filter, InitialDirectory = r.InitialDirectory,
+                                                     FileName = r.FileName ?? "", DefaultExt = r.DefaultExt };
+                        return d.ShowDialog() == true ? new[] { d.FileName } : null;
+                    }
+                    default: {
+                        var d = new OpenFileDialog { Title = r.Title, Filter = r.Filter, InitialDirectory = r.InitialDirectory, Multiselect = r.Multiselect };
+                        return d.ShowDialog() == true ? d.FileNames : null;
+                    }
+                }
+            });
+    }
+
+    /// <summary>Parses Windows-style filter strings into (label, patterns) pairs.</summary>
+    public static class FileFilter {
+        public static System.Collections.Generic.List<(string Label, string[] Patterns)> Parse(string? filter) {
+            var result = new System.Collections.Generic.List<(string, string[])>();
+            if (string.IsNullOrWhiteSpace(filter)) return result;
+            var parts = filter.Split('|');
+            for (int i = 0; i + 1 < parts.Length; i += 2) {
+                var pats = parts[i + 1].Split(';', System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries);
+                result.Add((parts[i].Trim(), pats));
+            }
+            return result;
+        }
+
+        /// <summary>True when the file name matches any pattern; "*.*" and "*" match everything.</summary>
+        public static bool Matches(string fileName, string[] patterns) {
+            if (patterns.Length == 0) return true;
+            foreach (var p in patterns) {
+                if (p is "*" or "*.*") return true;
+                if (p.StartsWith("*.") && fileName.EndsWith(p.Substring(1), System.StringComparison.OrdinalIgnoreCase)) return true;
+                if (string.Equals(fileName, p, System.StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
     }
 }

@@ -89,7 +89,7 @@ cmd_publish() {
     echo "Publishing gaspd (daemon)..."
     dotnet publish "${ROOT_DIR}/src/Gasp.Daemon/Gasp.Daemon.csproj" \
         -c Release -r linux-x64 --self-contained true "${ver_args[@]}" \
-        -p:PublishSingleFile=true -o "${out_dir}/gaspd"
+        -p:PublishSingleFile=false -o "${out_dir}/gaspd"
 
     echo "Published to ${out_dir}"
 }
@@ -100,7 +100,9 @@ cmd_install() {
     rm -rf "${stage}"
     mkdir -p "${stage}"
     cp -r "${ROOT_DIR}/dist/linux-x64/gasp/"* "${stage}/"
-    cp "${ROOT_DIR}/dist/linux-x64/gaspd/gaspd" "${stage}/gaspd"
+    # gaspd is not a single file any more: it serves the remote console's web assets from wwwroot/.
+    # It shares the self-contained runtime with gasp, so the two publishes merge into one folder.
+    cp -r "${ROOT_DIR}/dist/linux-x64/gaspd/"* "${stage}/"
     cp "${ROOT_DIR}/packaging/"{gasp.desktop,gaspd.service,gasp.svg,gasp.png,install.sh} "${stage}/"
     echo "${VERSION}" > "${stage}/VERSION"
     chmod +x "${stage}/gasp" "${stage}/gaspd" "${stage}/install.sh"

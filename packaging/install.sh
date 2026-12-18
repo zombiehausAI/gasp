@@ -198,7 +198,13 @@ do_install_payload() { # payload dir
     if have systemctl; then
         systemctl --user daemon-reload 2>/dev/null || true
         if (( was_active )); then
-            systemctl --user restart gaspd.service 2>/dev/null && ok "Restarted gaspd with the new version."
+            if [[ "${GASP_NO_DAEMON_RESTART:-}" == "1" ]]; then
+                # The caller IS the running daemon (in-app update): restarting here would kill this
+                # script and the daemon mid-update. It restarts itself when the user asks.
+                ok "gaspd was updated; restart it to start using the new version."
+            else
+                systemctl --user restart gaspd.service 2>/dev/null && ok "Restarted gaspd with the new version."
+            fi
         fi
     fi
     have update-desktop-database && update-desktop-database "${APP_DIR}" 2>/dev/null || true

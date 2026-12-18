@@ -12,9 +12,12 @@ namespace Gasp.Updates {
         public Action? QuitAction { get; set; }
 
         /// <summary>Prefer the stable launcher symlink; the real binary path may have been swapped by the update.</summary>
-        public static string? ResolveExecutable() {
+        /// <summary>Replaces the default close-and-relaunch (used by gaspd). Returns null on success, else why not.</summary>
+        public Func<string?>? CustomRestart { get; set; }
+
+        public static string? ResolveExecutable(string launcherName = "gasp") {
             string launcher = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "gasp");
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", launcherName);
             if (File.Exists(launcher)) {
                 return launcher;
             }
@@ -50,6 +53,8 @@ namespace Gasp.Updates {
 
         /// <returns>null on success, otherwise a message explaining why it couldn't restart.</returns>
         public string? Restart() {
+            // The daemon has no window to close; it supplies its own way to restart.
+            if (CustomRestart != null) return CustomRestart();
             string? exe = ResolveExecutable();
             if (exe == null) {
                 return "Could not find the gasp executable to restart. Please start gasp again manually.";
