@@ -66,7 +66,18 @@ namespace Gasp {
 
             // Linux Window / Metadata
             services.AddSingleton<IWindowEnumerator, PulseAudioWindowEnumerator>();
-            services.AddSingleton<IMetadataService, MprisMetadataService>();
+            services.AddSingleton<IMetadataService>(sp => {
+                var profiles = sp.GetRequiredService<IProfileManager>();
+                // Our own listener page, when open in a browser, publishes its title over MPRIS; never treat it as a song.
+                return new MprisMetadataService(() => {
+                    var profile = profiles.CurrentProfile;
+                    var titles = new System.Collections.Generic.List<string> { "Gasp - Live Broadcast", profile.PageTitle };
+                    if (profile.Stations != null) {
+                        titles.AddRange(System.Linq.Enumerable.Select(profile.Stations, st => st.PageTitle));
+                    }
+                    return titles;
+                });
+            });
 
             // Server & Metadata
             services.AddSingleton<INetworkDiscoveryService, NetworkDiscoveryService>();

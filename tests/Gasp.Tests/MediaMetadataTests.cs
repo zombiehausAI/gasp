@@ -70,5 +70,47 @@ namespace Gasp.Tests {
             Assert.Equal(TimeSpan.Zero, meta.Position);
             Assert.False(meta.IsPlaying);
         }
-    }
+    
+        private static MprisMetadataService.PlayerSnapshot P(string id, string status, string title, uint pid = 0) =>
+            new(id, status, title, "", "", "", TimeSpan.Zero, TimeSpan.Zero, pid);
+
+        private static readonly string[] Own = { "Gasp - Live Broadcast" };
+
+        [Fact]
+        public void SelectPlayer_IgnoresBrowserTabPlayingOwnStream_AndPicksRealSource() {
+            var players = new[] {
+                P("org.mpris.MediaPlayer2.chromium.instance1", "Playing", "Gasp - Live Broadcast"),
+                P("org.mpris.MediaPlayer2.plasma-browser-integration", "Playing", "Gasp - Live Broadcast"),
+                P("org.mpris.MediaPlayer2.spotify", "Playing", "Section")
+            };
+            var chosen = MprisMetadataService.SelectPlayer(players, Own, 0, null);
+            Assert.Equal("org.mpris.MediaPlayer2.spotify", chosen!.Id);
+        }
+
+        [Fact]
+        public void SelectPlayer_ReturnsNull_WhenOnlyOwnStreamIsPlaying() {
+            var players = new[] { P("org.mpris.MediaPlayer2.chromium.instance1", "Playing", "gasp - live broadcast") };
+            Assert.Null(MprisMetadataService.SelectPlayer(players, Own, 0, null));
+        }
+
+        [Fact]
+        public void SelectPlayer_PrefersPlayingOverPaused_AndNonBrowserOverBrowser() {
+            var players = new[] {
+                P("org.mpris.MediaPlayer2.spotify", "Paused", "Old"),
+                P("org.mpris.MediaPlayer2.firefox.instance2", "Playing", "YouTube video"),
+                P("org.mpris.MediaPlayer2.vlc", "Playing", "Local file")
+            };
+            Assert.Equal("org.mpris.MediaPlayer2.vlc", MprisMetadataService.SelectPlayer(players, Own, 0, null)!.Id);
+        }
+
+        [Fact]
+        public void SelectPlayer_PrefersCaptureTarget_ThenStaysOnPreviousChoice() {
+            var players = new[] {
+                P("org.mpris.MediaPlayer2.a", "Playing", "A", pid: 10),
+                P("org.mpris.MediaPlayer2.b", "Playing", "B", pid: 20)
+            };
+            Assert.Equal("org.mpris.MediaPlayer2.b", MprisMetadataService.SelectPlayer(players, Own, 20, null)!.Id);
+            Assert.Equal("org.mpris.MediaPlayer2.b", MprisMetadataService.SelectPlayer(players, Own, 0, "org.mpris.MediaPlayer2.b")!.Id);
+        }
+}
 }

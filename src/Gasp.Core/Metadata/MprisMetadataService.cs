@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -21,11 +23,22 @@ namespace Gasp.Metadata {
         private CancellationTokenSource? _cts;
         private readonly object _lock = new();
         private uint _targetProcessId;
+        private readonly Func<IEnumerable<string>>? _ownTitles;
+        private string? _stickyPlayerId;
+        private int _emptyPolls;
+        private DateTime _lastArtAttemptUtc = DateTime.MinValue;
+        private const int EmptyPollsBeforeClear = 3;
+        private static readonly TimeSpan ArtRetryInterval = TimeSpan.FromSeconds(20);
 
         public MediaMetadata CurrentMetadata { get; private set; } = new MediaMetadata();
         public event EventHandler<MediaMetadata>? MetadataChanged;
 
-        public MprisMetadataService() {
+        /// <param name="ownTitles">
+        /// Titles that identify gasp's own listener page (e.g. the station page title). A browser tab playing
+        /// our own stream publishes that title over MPRIS; reading it back would make the station "play itself".
+        /// </param>
+        public MprisMetadataService(Func<IEnumerable<string>>? ownTitles = null) {
+            _ownTitles = ownTitles;
             StartMonitoring(0);
         }
 
@@ -63,56 +76,86 @@ namespace Gasp.Metadata {
             }
         }
 
-        private async Task RefreshMetadataAsync(CancellationToken ct) {
-            string status, title, artist, album, artUrl;
-            TimeSpan duration = TimeSpan.Zero;
-            TimeSpan position = TimeSpan.Zero;
+        /// <summary>One MPRIS player as seen on the session bus.</summary>
+        public record PlayerSnapshot(
+            string Id, string Status, string Title, string Artist, string Album,
+            string ArtUrl, TimeSpan Duration, TimeSpan Position, uint Pid = 0) {
+            public bool IsPlaying => string.Equals(Status, "Playing", StringComparison.OrdinalIgnoreCase);
+        }
 
-            string? playerctl = LinuxAudioBackend.FindTool("playerctl");
-            if (!string.IsNullOrEmpty(playerctl)) {
-                string format = "{{status}}|{{title}}|{{artist}}|{{album}}|{{mpris:artUrl}}|{{mpris:length}}|{{position}}";
-                var (exit, output) = await RunToolAsync(playerctl, $"metadata --format \"{format}\"", ct);
-                if (exit != 0 || string.IsNullOrWhiteSpace(output)) {
-                    return;
-                }
+        private static readonly string[] BrowserMarkers = {
+            "chromium", "chrome", "firefox", "brave", "vivaldi", "opera", "edge", "plasma-browser-integration"
+        };
 
-                var parts = output.Trim().Split('|');
-                if (parts.Length < 4) {
-                    return;
-                }
+        public static bool IsBrowserPlayer(string id) =>
+            BrowserMarkers.Any(m => id.Contains(m, StringComparison.OrdinalIgnoreCase));
 
-                status = parts[0].Trim();
-                title = parts[1].Trim();
-                artist = parts[2].Trim();
-                album = parts[3].Trim();
-                artUrl = parts.Length > 4 ? parts[4].Trim() : string.Empty;
-                if (parts.Length > 5 && long.TryParse(parts[5].Trim(), out long lenUs)) {
-                    duration = TimeSpan.FromTicks(lenUs * 10);
-                }
-                if (parts.Length > 6 && long.TryParse(parts[6].Trim(), out long posUs)) {
-                    position = TimeSpan.FromTicks(posUs * 10);
-                }
-            } else {
-                // No playerctl installed: talk to MPRIS2 players directly over the session bus.
-                var info = await QueryBusctlAsync(ct);
-                if (info == null) {
-                    return;
-                }
-                (status, title, artist, album, artUrl, duration, position) = info.Value;
+        /// <summary>
+        /// Picks which player represents "what is on air". Players showing gasp's own page title are ignored.
+        /// Preference: playing > paused, then the capture target, then non-browser over browser,
+        /// then the player chosen last time (so two playing sources don't flip-flop), then bus order.
+        /// </summary>
+        public static PlayerSnapshot? SelectPlayer(
+            IReadOnlyList<PlayerSnapshot> players, IEnumerable<string>? ownTitles, uint targetPid, string? stickyId) {
+            var own = new HashSet<string>(
+                (ownTitles ?? Enumerable.Empty<string>()).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()),
+                StringComparer.OrdinalIgnoreCase);
+
+            var candidates = players
+                .Where(p => !string.IsNullOrWhiteSpace(p.Title) && !own.Contains(p.Title.Trim()))
+                .ToList();
+            if (candidates.Count == 0) {
+                return null;
             }
 
-            bool isPlaying = string.Equals(status, "Playing", StringComparison.OrdinalIgnoreCase);
+            return candidates
+                .Select((p, index) => (p, index))
+                .OrderByDescending(x => x.p.IsPlaying)
+                .ThenByDescending(x => targetPid != 0 && x.p.Pid == targetPid)
+                .ThenByDescending(x => !IsBrowserPlayer(x.p.Id))
+                .ThenByDescending(x => stickyId != null && x.p.Id == stickyId)
+                .ThenBy(x => x.index)
+                .First().p;
+        }
 
-            bool changed = !string.Equals(CurrentMetadata.Title, title, StringComparison.Ordinal) ||
-                           !string.Equals(CurrentMetadata.Artist, artist, StringComparison.Ordinal) ||
-                           !string.Equals(CurrentMetadata.Album, album, StringComparison.Ordinal) ||
-                           CurrentMetadata.IsPlaying != isPlaying;
+        private async Task RefreshMetadataAsync(CancellationToken ct) {
+            var players = await ListPlayersAsync(ct);
+            if (players == null) {
+                return; // tooling unavailable or transient failure: keep what we have
+            }
 
-            byte[]? artBytes = CurrentMetadata.AlbumArt;
-            string? resolvedArtUrl = CurrentMetadata.AlbumArtUrl;
+            var chosen = SelectPlayer(players, _ownTitles?.Invoke(), _targetProcessId, _stickyPlayerId);
+            if (chosen == null) {
+                _activePlayerBusName = null;
+                // Nothing valid is playing. Clear after a few consecutive polls so a flaky poll doesn't blank the page.
+                if (++_emptyPolls >= EmptyPollsBeforeClear && HasContent(CurrentMetadata)) {
+                    var cleared = new MediaMetadata();
+                    CurrentMetadata = cleared;
+                    MetadataChanged?.Invoke(this, cleared);
+                }
+                return;
+            }
+            _emptyPolls = 0;
+            _stickyPlayerId = chosen.Id;
+            _activePlayerBusName = chosen.Id;
 
-            if (changed && !string.IsNullOrWhiteSpace(title)) {
-                (artBytes, resolvedArtUrl) = await ResolveArtworkAsync(artist, title, artUrl, ct);
+            string title = chosen.Title.Trim(), artist = chosen.Artist.Trim(), album = chosen.Album.Trim();
+            bool isPlaying = chosen.IsPlaying;
+
+            bool trackChanged = !string.Equals(CurrentMetadata.Title, title, StringComparison.Ordinal) ||
+                                !string.Equals(CurrentMetadata.Artist, artist, StringComparison.Ordinal) ||
+                                !string.Equals(CurrentMetadata.Album, album, StringComparison.Ordinal);
+            bool changed = trackChanged || CurrentMetadata.IsPlaying != isPlaying;
+
+            byte[]? artBytes = trackChanged ? null : CurrentMetadata.AlbumArt;
+            string? resolvedArtUrl = trackChanged ? null : CurrentMetadata.AlbumArtUrl;
+
+            // Resolve art for a new track, and retry (rate-limited) if an earlier lookup came back empty.
+            bool missingArt = artBytes == null && string.IsNullOrEmpty(resolvedArtUrl);
+            if (!string.IsNullOrWhiteSpace(title) &&
+                (trackChanged || (missingArt && DateTime.UtcNow - _lastArtAttemptUtc > ArtRetryInterval))) {
+                _lastArtAttemptUtc = DateTime.UtcNow;
+                (artBytes, resolvedArtUrl) = await ResolveArtworkAsync(artist, title, chosen.ArtUrl, ct);
             }
 
             var next = new MediaMetadata {
@@ -121,8 +164,8 @@ namespace Gasp.Metadata {
                 Album = album,
                 AlbumArt = artBytes,
                 AlbumArtUrl = resolvedArtUrl,
-                Duration = duration,
-                Position = position,
+                Duration = chosen.Duration,
+                Position = chosen.Position,
                 IsPlaying = isPlaying
             };
 
@@ -130,6 +173,131 @@ namespace Gasp.Metadata {
             if (changed) {
                 MetadataChanged?.Invoke(this, next);
             }
+        }
+
+        private static bool HasContent(MediaMetadata m) =>
+            !string.IsNullOrEmpty(m.Title) || !string.IsNullOrEmpty(m.Artist) || m.AlbumArt != null;
+
+        /// <summary>Lists every MPRIS player. Returns null only if the tooling failed (so callers keep stale state).</summary>
+        private async Task<List<PlayerSnapshot>?> ListPlayersAsync(CancellationToken ct) {
+            string? busctl = FindBusctl();
+            if (!string.IsNullOrEmpty(busctl)) {
+                return await QueryBusctlAsync(busctl, ct);
+            }
+            return await QueryPlayerctlAsync(ct);
+        }
+
+        // ---- playerctl fallback, only used when busctl (systemd) is missing ----
+
+        private async Task<List<PlayerSnapshot>?> QueryPlayerctlAsync(CancellationToken ct) {
+            string? playerctl = LinuxAudioBackend.FindTool("playerctl");
+            if (string.IsNullOrEmpty(playerctl)) {
+                return null;
+            }
+            const char Sep = '\u001f';
+            string format = string.Join(Sep, "{{playerInstance}}", "{{status}}", "{{title}}", "{{artist}}", "{{album}}", "{{mpris:artUrl}}", "{{mpris:length}}", "{{position}}");
+            var (exit, output) = await RunToolAsync(playerctl, $"--all-players metadata --format \"{format}\"", ct);
+            var list = new List<PlayerSnapshot>();
+            if (exit != 0 || string.IsNullOrWhiteSpace(output)) {
+                return list; // playerctl exits non-zero when there are no players
+            }
+            foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries)) {
+                var f = line.TrimEnd('\r').Split(Sep);
+                if (f.Length < 6) {
+                    continue;
+                }
+                long.TryParse(f.ElementAtOrDefault(6), out long lenUs);
+                long.TryParse(f.ElementAtOrDefault(7), out long posUs);
+                list.Add(new PlayerSnapshot(f[0], f[1], f[2], f[3], f[4], f[5],
+                    TimeSpan.FromTicks(lenUs * 10), TimeSpan.FromTicks(posUs * 10)));
+            }
+            return list;
+        }
+
+        // ---- D-Bus (busctl): preferred, ships with systemd ----
+
+        private static string? FindBusctl() => LinuxAudioBackend.FindTool("busctl");
+
+        private string? _activePlayerBusName;
+
+        private async Task<List<PlayerSnapshot>?> QueryBusctlAsync(string busctl, CancellationToken ct) {
+            var (listExit, listOut) = await RunToolAsync(busctl, "--user --no-pager --json=short list", ct);
+            if (listExit != 0 || string.IsNullOrWhiteSpace(listOut)) {
+                return null;
+            }
+
+            var names = new List<(string Name, uint Pid)>();
+            try {
+                using var doc = JsonDocument.Parse(listOut);
+                foreach (var el in doc.RootElement.EnumerateArray()) {
+                    string? name = el.TryGetProperty("name", out var n) ? n.GetString() : null;
+                    if (name != null && name.StartsWith("org.mpris.MediaPlayer2.", StringComparison.Ordinal)) {
+                        uint pid = el.TryGetProperty("pid", out var pp) && pp.ValueKind == JsonValueKind.Number ? pp.GetUInt32() : 0;
+                        names.Add((name, pid));
+                    }
+                }
+            } catch {
+                return null;
+            }
+
+            var players = new List<PlayerSnapshot>();
+            foreach (var (name, pid) in names) {
+                string status = await GetStringPropertyAsync(busctl, name, "PlaybackStatus", ct) ?? "Stopped";
+                var snap = await ReadPlayerAsync(busctl, name, status, pid, ct);
+                if (snap != null) {
+                    players.Add(snap);
+                }
+            }
+            return players;
+        }
+
+        private static async Task<PlayerSnapshot?> ReadPlayerAsync(string busctl, string name, string status, uint pid, CancellationToken ct) {
+            var (metaExit, metaOut) = await RunToolAsync(busctl,
+                $"--user --no-pager --json=short get-property {name} /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Metadata", ct);
+            if (metaExit != 0 || string.IsNullOrWhiteSpace(metaOut)) {
+                return null;
+            }
+
+            string title = "", artist = "", album = "", artUrl = "";
+            TimeSpan duration = TimeSpan.Zero;
+            try {
+                using var doc = JsonDocument.Parse(metaOut);
+                var data = doc.RootElement.GetProperty("data");
+
+                static string? Str(JsonElement d, string key) =>
+                    d.TryGetProperty(key, out var v) && v.TryGetProperty("data", out var x) && x.ValueKind == JsonValueKind.String ? x.GetString() : null;
+
+                title = Str(data, "xesam:title") ?? "";
+                album = Str(data, "xesam:album") ?? "";
+                artUrl = Str(data, "mpris:artUrl") ?? "";
+                if (data.TryGetProperty("xesam:artist", out var art) && art.TryGetProperty("data", out var artData)) {
+                    artist = artData.ValueKind == JsonValueKind.Array
+                        ? string.Join(", ", artData.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0))
+                        : (artData.GetString() ?? "");
+                }
+                // Browsers report an "unknown" length of Int64.MaxValue for live streams; ignore absurd values.
+                if (data.TryGetProperty("mpris:length", out var len) && len.TryGetProperty("data", out var lenData)
+                    && lenData.ValueKind == JsonValueKind.Number && lenData.TryGetInt64(out long lenUs)
+                    && lenUs > 0 && lenUs < TimeSpan.FromDays(2).TotalMilliseconds * 1000) {
+                    duration = TimeSpan.FromTicks(lenUs * 10);
+                }
+            } catch {
+                return null;
+            }
+
+            TimeSpan position = TimeSpan.Zero;
+            var (posExit, posOut) = await RunToolAsync(busctl,
+                $"--user --no-pager --json=short get-property {name} /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Position", ct);
+            if (posExit == 0) {
+                try {
+                    using var pd = JsonDocument.Parse(posOut);
+                    if (pd.RootElement.GetProperty("data").TryGetInt64(out long posUs)) {
+                        position = TimeSpan.FromTicks(posUs * 10);
+                    }
+                } catch { }
+            }
+
+            return new PlayerSnapshot(name, status, title, artist, album, artUrl, duration, position, pid);
         }
 
         private static async Task<(byte[]? Bytes, string? Url)> ResolveArtworkAsync(
@@ -177,109 +345,6 @@ namespace Gasp.Metadata {
             } catch { }
 
             return (null, null);
-        }
-
-        // ---- D-Bus (busctl) fallback used when playerctl is not installed ----
-
-        private static string? FindBusctl() => LinuxAudioBackend.FindTool("busctl");
-
-        private string? _activePlayerBusName;
-
-        private async Task<(string Status, string Title, string Artist, string Album, string ArtUrl, TimeSpan Duration, TimeSpan Position)?>
-            QueryBusctlAsync(CancellationToken ct) {
-            string? busctl = FindBusctl();
-            if (string.IsNullOrEmpty(busctl)) {
-                return null;
-            }
-
-            var (listExit, listOut) = await RunToolAsync(busctl, "--user --no-pager --json=short list", ct);
-            if (listExit != 0 || string.IsNullOrWhiteSpace(listOut)) {
-                return null;
-            }
-
-            var players = new System.Collections.Generic.List<(string Name, uint Pid)>();
-            try {
-                using var doc = JsonDocument.Parse(listOut);
-                foreach (var el in doc.RootElement.EnumerateArray()) {
-                    string? name = el.TryGetProperty("name", out var n) ? n.GetString() : null;
-                    if (name != null && name.StartsWith("org.mpris.MediaPlayer2.", StringComparison.Ordinal)) {
-                        uint pid = el.TryGetProperty("pid", out var pp) && pp.ValueKind == JsonValueKind.Number ? pp.GetUInt32() : 0;
-                        players.Add((name, pid));
-                    }
-                }
-            } catch {
-                return null;
-            }
-
-            if (players.Count == 0) {
-                _activePlayerBusName = null;
-                return null;
-            }
-
-            // Prefer the player that is currently playing; otherwise the target process, otherwise the first one.
-            string? chosen = null;
-            string chosenStatus = "Stopped";
-            foreach (var (name, pid) in players) {
-                string st = await GetStringPropertyAsync(busctl, name, "PlaybackStatus", ct) ?? "Stopped";
-                bool isTarget = _targetProcessId != 0 && pid == _targetProcessId;
-                if (st == "Playing" && (chosen == null || isTarget || chosenStatus != "Playing")) {
-                    chosen = name;
-                    chosenStatus = st;
-                    if (isTarget) break;
-                } else if (chosen == null) {
-                    chosen = name;
-                    chosenStatus = st;
-                }
-            }
-            if (chosen == null) {
-                return null;
-            }
-            _activePlayerBusName = chosen;
-
-            var (metaExit, metaOut) = await RunToolAsync(busctl,
-                $"--user --no-pager --json=short get-property {chosen} /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Metadata", ct);
-            if (metaExit != 0 || string.IsNullOrWhiteSpace(metaOut)) {
-                return null;
-            }
-
-            string title = "", artist = "", album = "", artUrl = "";
-            TimeSpan duration = TimeSpan.Zero;
-            try {
-                using var doc = JsonDocument.Parse(metaOut);
-                var data = doc.RootElement.GetProperty("data");
-
-                static string? Str(JsonElement d, string key) =>
-                    d.TryGetProperty(key, out var v) && v.TryGetProperty("data", out var x) && x.ValueKind == JsonValueKind.String ? x.GetString() : null;
-
-                title = Str(data, "xesam:title") ?? "";
-                album = Str(data, "xesam:album") ?? "";
-                artUrl = Str(data, "mpris:artUrl") ?? "";
-                if (data.TryGetProperty("xesam:artist", out var art) && art.TryGetProperty("data", out var artData)) {
-                    artist = artData.ValueKind == JsonValueKind.Array
-                        ? string.Join(", ", System.Linq.Enumerable.Select(artData.EnumerateArray(), x => x.GetString() ?? ""))
-                        : (artData.GetString() ?? "");
-                }
-                if (data.TryGetProperty("mpris:length", out var len) && len.TryGetProperty("data", out var lenData)
-                    && lenData.ValueKind == JsonValueKind.Number && lenData.TryGetInt64(out long lenUs)) {
-                    duration = TimeSpan.FromTicks(lenUs * 10);
-                }
-            } catch {
-                return null;
-            }
-
-            TimeSpan position = TimeSpan.Zero;
-            var (posExit, posOut) = await RunToolAsync(busctl,
-                $"--user --no-pager --json=short get-property {chosen} /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Position", ct);
-            if (posExit == 0) {
-                try {
-                    using var pd = JsonDocument.Parse(posOut);
-                    if (pd.RootElement.GetProperty("data").TryGetInt64(out long posUs)) {
-                        position = TimeSpan.FromTicks(posUs * 10);
-                    }
-                } catch { }
-            }
-
-            return (chosenStatus, title, artist, album, artUrl, duration, position);
         }
 
         private static async Task<string?> GetStringPropertyAsync(string busctl, string busName, string property, CancellationToken ct) {
@@ -337,12 +402,19 @@ namespace Gasp.Metadata {
             }
         }
 
-        private static async Task<bool> RunPlayerctlCommandAsync(string args) {
+        private async Task<bool> RunPlayerctlCommandAsync(string args) {
             string? playerctl = LinuxAudioBackend.FindTool("playerctl");
             if (string.IsNullOrEmpty(playerctl)) {
                 return false;
             }
-            var (exit, _) = await RunToolAsync(playerctl, args, CancellationToken.None);
+            // Control the player we're reporting, not whichever one playerctl would pick by default.
+            string? player = _activePlayerBusName;
+            const string prefix = "org.mpris.MediaPlayer2.";
+            if (player != null && player.StartsWith(prefix, StringComparison.Ordinal)) {
+                player = player.Substring(prefix.Length);
+            }
+            string target = string.IsNullOrEmpty(player) ? "" : $"--player={player} ";
+            var (exit, _) = await RunToolAsync(playerctl, target + args, CancellationToken.None);
             return exit == 0;
         }
 
