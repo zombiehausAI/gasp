@@ -34,7 +34,7 @@
 
 ## What works
 
-- **Stations:** up to 256, each with its own mount point, in MP3 or AAC.
+- **Stations:** up to 256, each with its own mount point, in MP3, AAC, Opus or FLAC.
 - **Sources:** the system mix, one application, an audio device, or the built-in player.
 - **Music library:** folders, tags and indexed search, using the same database as 1.x.
 - **Player:** queue, crossfade, fade in and out, shuffle, repeat, saved playlists (the same files as 1.x) and local monitoring.
@@ -45,12 +45,13 @@
 - **Listeners:** the 1.x web player and direct stream URLs.
 - **Audience:** live chat with bans, blocked and assigned nicknames and an emoji picker, polls (one vote each), song requests, reactions and recently played songs.
 - **Now playing:** from the built-in player, or from media players and browsers (MPRIS) for stations capturing an application or the system mix, with play, pause and skip. A station capturing one application only ever shows that application's song.
-- **Console:** cards you can drag, collapse, add and remove; VU meters.
+- **Console:** cards you can drag, collapse, add and remove; two to six columns with names and width presets; VU meters.
+- **Themes:** the eleven 1.x themes and your own from `~/.gasp/themes`, for the web player and the console.
 - **Remote control:** a separate management port that needs an API key, over TLS, with saved connections in the console (`gasp connect <name>`).
 
 ## Not there yet
 
-A full release, profile import and export, Icecast ingest, Opus and FLAC streaming, voice effects, AI DJ, scheduler, relaying, themes and plugins. Cards for these show "Not built yet".
+A full release, profile import and export, Icecast ingest, voice effects, AI DJ, scheduler, relaying and plugins. Cards for these show "Not built yet".
 
 Capturing one application follows a single audio stream, so an application with several (such as a browser) is only partly captured.
 

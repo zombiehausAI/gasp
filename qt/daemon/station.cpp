@@ -1,5 +1,6 @@
 #include "station.h"
 
+#include <QHash>
 #include <QDebug>
 #include <QJsonArray>
 
@@ -86,14 +87,13 @@ void Station::setOutside(const std::optional<Track> &track, qint64 positionMs, b
 }
 
 bool Station::encoderSettings(Format *format, QString *error) const {
-    if (this->format() == "Mp3")
-        *format = Format::Mp3;
-    else if (this->format() == "Aac")
-        *format = Format::Aac;
-    else {
-        *error = this->format() + " is not supported yet; choose MP3 or AAC";
+    static const QHash<QString, Format> formats{
+        {"Mp3", Format::Mp3}, {"Aac", Format::Aac}, {"Opus", Format::Opus}, {"Flac", Format::Flac}};
+    if (!formats.contains(this->format())) {
+        *error = this->format() + " is not supported; choose MP3, AAC, Opus or FLAC";
         return false;
     }
+    *format = formats.value(this->format());
     return true;
 }
 

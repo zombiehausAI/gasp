@@ -8,9 +8,9 @@
 
 namespace gasp {
 
-enum class Format { Mp3, Aac };
+enum class Format { Mp3, Aac, Opus, Flac }; // the last two in Ogg
 
-// PCM in, compressed audio out, through an FFmpeg process. Restarts FFmpeg if it dies or stalls.
+// PCM in, compressed audio out, through an FFmpeg process. Ogg output comes one whole page at a time. Restarts FFmpeg if it dies or stalls.
 class Encoder : public QObject {
     Q_OBJECT
 public:
@@ -30,6 +30,7 @@ signals:
 private:
     bool spawn(QString *error);
     void discard();
+    void deliver(const QByteArray &data);
     void checkStall();
     std::unique_ptr<QProcess> process_;
     QTimer watchdog_;
@@ -38,6 +39,7 @@ private:
     Format format_ = Format::Mp3;
     int bitrate_ = 128;
     int restarts_ = 0;
+    QByteArray partial_; // an Ogg page not yet complete
 };
 
 } // namespace gasp

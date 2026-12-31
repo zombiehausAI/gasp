@@ -69,6 +69,13 @@ void DaemonClient::saveLayout(const QVariantList &columns, const QStringList &co
     send("PUT", "/v1/layout", QJsonDocument(layout).toJson(QJsonDocument::Compact));
 }
 
+void DaemonClient::saveLayoutOptions(const QVariantList &columns, const QStringList &collapsed, const QVariantMap &options) {
+    QJsonObject layout = QJsonObject::fromVariantMap(options);
+    layout.insert("columns", QJsonArray::fromVariantList(columns));
+    layout.insert("collapsed", QJsonArray::fromStringList(collapsed));
+    send("PUT", "/v1/layout", QJsonDocument(layout).toJson(QJsonDocument::Compact));
+}
+
 void DaemonClient::addStation() { send("POST", "/v1/stations"); }
 
 void DaemonClient::stationAction(const QString &id, const QString &action) {
@@ -244,7 +251,11 @@ void DaemonClient::take(const QString &kind, const QByteArray &json) {
     } else if (kind == "layout") {
         const QVariantList columns = object.value("columns").toArray().toVariantList();
         const QStringList collapsed = object.value("collapsed").toVariant().toStringList();
-        if (columns != columns_ || collapsed != collapsed_) {
+        QVariantMap options = object.toVariantMap();
+        options.remove("columns");
+        options.remove("collapsed");
+        if (columns != columns_ || collapsed != collapsed_ || options != layoutOptions_) {
+            layoutOptions_ = options;
             columns_ = columns;
             collapsed_ = collapsed;
             emit layoutChanged();

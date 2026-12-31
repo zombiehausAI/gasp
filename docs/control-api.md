@@ -49,7 +49,8 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET, POST `/v1/history` | `station` and one of `{remove: id}`, `{clear: true}`, `{resetReactions: true}` | `{station, enabled, items, reactions}` |
 | GET, POST `/v1/poll` | `station` and `{start: {question, options}}` (2–6 options) or `{end: true}` | `{station, poll}` |
 | POST `/v1/nowplaying` | `action` (`playpause`, `next`, `previous`) | Controls the application the active station is showing; state |
-| GET, PUT `/v1/layout` | `{columns, collapsed}` | Card layout, stored in the profile |
+| GET `/v1/themes` | | `{themes, directory}`; `state.theme` is the console's current one |
+| GET, PUT `/v1/layout` | `{columns, collapsed}` and optionally `names`, `mode` (width preset), `left`, `right` | Card layout, stored in the profile |
 | GET `/v1/profile` | | Editable settings, named as in the profile file |
 | PATCH `/v1/profile` | Any subset | Applied together or not at all |
 | GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `soundboard`, `eq`, `processor`, `chat`, `requests`, `history`, `poll` (as the routes above, for the active station), `library`, `playlists` `player` (active station, at most 5 a second) and `audition` on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |

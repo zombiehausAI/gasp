@@ -17,6 +17,11 @@ ApplicationWindow {
         property: "accent"
         value: client.profile.AccentColor || "#ef4444"
     }
+    Binding {
+        target: Theme
+        property: "palette"
+        value: client.state.theme || ({})
+    }
 
     Header {
         id: header

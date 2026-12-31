@@ -20,7 +20,7 @@ Button {
     background: Rectangle {
         radius: control.flat_ ? 6 : 10
         color: control.primary ? (control.hovered ? "#ff4757" : Theme.onAir)
-             : control.flat_ ? (control.hovered ? "#20232b" : "transparent") : Theme.pill
+             : control.flat_ ? (control.hovered ? Theme.hover : "transparent") : Theme.pill
         border.width: control.flat_ || control.primary ? 0 : 1
         border.color: control.hovered ? Theme.accent : Theme.cardBorder
         opacity: control.enabled ? 1 : 0.5

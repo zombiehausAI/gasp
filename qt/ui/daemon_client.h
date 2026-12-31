@@ -20,6 +20,7 @@ class DaemonClient : public QObject {
     Q_PROPERTY(QVariantMap profile READ profile NOTIFY profileChanged)
     Q_PROPERTY(QVariantList columns READ columns NOTIFY layoutChanged)
     Q_PROPERTY(QStringList collapsed READ collapsed NOTIFY layoutChanged)
+    Q_PROPERTY(QVariantMap layoutOptions READ layoutOptions NOTIFY layoutChanged) // names, mode, left, right
     Q_PROPERTY(double levelLeft READ levelLeft NOTIFY levelsChanged)
     Q_PROPERTY(double levelRight READ levelRight NOTIFY levelsChanged)
     Q_PROPERTY(int listeners READ listeners NOTIFY levelsChanged)
@@ -82,6 +83,8 @@ public:
     QVariantMap profile() const { return profile_; }
     QVariantList columns() const { return columns_; }
     QStringList collapsed() const { return collapsed_; }
+    QVariantMap layoutOptions() const { return layoutOptions_; }
+    Q_INVOKABLE void saveLayoutOptions(const QVariantList &columns, const QStringList &collapsed, const QVariantMap &options);
     double levelLeft() const { return left_; }
     double levelRight() const { return right_; }
     int listeners() const { return listeners_; }
@@ -126,6 +129,7 @@ private:
     QVariantMap chat_, requests_, history_, audition_, poll_;
     QVariantList reduction_;
     QVariantList columns_;
+    QVariantMap layoutOptions_;
     QStringList collapsed_, playlists_;
     double left_ = 0, right_ = 0, micLevel_ = 0;
     int listeners_ = 0;

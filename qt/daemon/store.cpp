@@ -163,7 +163,7 @@ QJsonObject Profile::editable() const {
     for (const TextSetting &setting : kTextSettings)
         out.insert(setting.key, data_.value(setting.key).toString(setting.fallback));
     out.insert("Bitrate", number("Bitrate", 128));
-    for (const char *key : {"EnableChat", "EnableSongRequests", "EnableSongHistory"})
+    for (const char *key : {"EnableChat", "EnableSongRequests", "EnableSongHistory", "SyncConsoleThemeWithWeb"})
         out.insert(key, data_.value(QLatin1String(key)).toBool(true));
     return out;
 }
@@ -172,7 +172,8 @@ bool Profile::apply(const QJsonObject &changes, QString *error) {
     QJsonObject next = data_;
     for (auto it = changes.begin(); it != changes.end(); ++it) {
         bool valid = false;
-        if (it.key() == "EnableChat" || it.key() == "EnableSongRequests" || it.key() == "EnableSongHistory") {
+        if (it.key() == "EnableChat" || it.key() == "EnableSongRequests" || it.key() == "EnableSongHistory"
+            || it.key() == "SyncConsoleThemeWithWeb") {
             valid = it.value().isBool();
         } else if (it.key() == "Bitrate") {
             const int bitrate = it.value().toInt(-1);
@@ -244,7 +245,13 @@ QJsonObject Profile::layout() const {
             columns = {left, centre, right};
         }
     }
-    return {{"columns", columns}, {"collapsed", data_.value("CollapsedCards").toArray()}};
+    // Widths and headings, under 1.x's keys.
+    return {{"columns", columns},
+            {"collapsed", data_.value("CollapsedCards").toArray()},
+            {"names", data_.value("ColumnNames").toArray()},
+            {"mode", data_.value("ColumnLayoutMode").toString("Studio")},
+            {"left", number("CustomLeftWidth", 310)},
+            {"right", number("CustomRightWidth", 340)}};
 }
 
 bool Profile::setLayout(const QJsonObject &layout, QString *error) {
@@ -266,7 +273,31 @@ bool Profile::setLayout(const QJsonObject &layout, QString *error) {
         *error = QStringLiteral("invalid layout");
         return false;
     }
+    // Widths and headings are changed only when given.
+    static const QStringList modes{"Studio", "Equal", "WideLeft", "WideRight", "CenterStage", "Custom", "DualSplit"};
     QJsonObject next = data_;
+    if (layout.contains("names")) {
+        const QJsonArray names = layout.value("names").toArray();
+        for (const auto &name : names)
+            valid = valid && name.isString() && name.toString().size() <= 60;
+        next.insert("ColumnNames", names);
+        valid = valid && names.size() <= 6;
+    }
+    if (layout.contains("mode")) {
+        valid = valid && modes.contains(layout.value("mode").toString());
+        next.insert("ColumnLayoutMode", layout.value("mode"));
+    }
+    for (const auto &[key, saved] : {std::pair{"left", "CustomLeftWidth"}, std::pair{"right", "CustomRightWidth"}}) {
+        if (layout.contains(QLatin1String(key))) {
+            const int width = layout.value(QLatin1String(key)).toInt(-1);
+            valid = valid && width >= 200 && width <= 800;
+            next.insert(QLatin1String(saved), width);
+        }
+    }
+    if (!valid) {
+        *error = QStringLiteral("invalid layout");
+        return false;
+    }
     next.insert("MultiColumnCards", columns);
     next.insert("ColumnCount", columns.size());
     next.insert("CollapsedCards", collapsed);

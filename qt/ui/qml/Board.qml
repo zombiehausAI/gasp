@@ -5,15 +5,19 @@ import QtQuick.Controls.Basic
 // picked up, moved between columns and animated into place.
 Flickable {
     id: board
+    readonly property var board_: board
     required property var client
     // Working copy of the layout: an array of arrays of card ids.
     property var columns: []
     property var collapsed: []
+    property var options: ({}) // names, mode, left, right
     property string dragId: ""
     property point grab
     property point pointer
     property rect slot
     readonly property int gap: 18
+    readonly property int headerHeight: 30
+    property var places: [] // x and width of each column as shown
     readonly property var titles: ({
         "card-audio-routing": "Multi-Input Audio Mixer", "card-audio-processor": "FM Broadcast Processor & Mastering",
         "card-ai-dj": "AI Station Co-Host & Voice Tracker", "card-dj-eq": "Pro DJ Mixer & 10-Band EQ",
@@ -54,6 +58,7 @@ Flickable {
             return
         columns = client.columns.map(c => Array.from(c))
         collapsed = Array.from(client.collapsed)
+        options = client.layoutOptions
         syncCards()
     }
 
@@ -61,8 +66,14 @@ Flickable {
     function widths() {
         const count = width <= 800 ? 1 : width <= 1200 ? Math.min(2, columns.length) : columns.length
         const space = Math.min(width - 48, count >= 4 ? width - 48 : 1700) - gap * (count - 1)
-        if (count === 3)
-            return [310, space - 650, 340]
+        if (count === 3) {
+            const mode = options.mode || "Studio"
+            if (mode === "Equal")
+                return Array(3).fill(space / 3)
+            const sides = { Studio: [310, 340], WideLeft: [420, 310], WideRight: [310, 440], CenterStage: [260, 280],
+                            Custom: [options.left || 310, options.right || 340] }[mode] || [310, 340]
+            return [sides[0], Math.max(240, space - sides[0] - sides[1]), sides[1]]
+        }
         return Array(count).fill(space / Math.max(1, count))
     }
 
@@ -82,7 +93,7 @@ Flickable {
             return
         const total = w.reduce((a, b) => a + b, 0) + gap * (w.length - 1)
         const left = (width - total) / 2
-        const bottom = w.map(() => 18)
+        const bottom = w.map(() => 18 + headerHeight)
         columns.forEach((ids, index) => {
             const shown = index % w.length
             const x = left + w.slice(0, shown).reduce((a, b) => a + b + gap, 0)
@@ -100,6 +111,7 @@ Flickable {
                 bottom[shown] += card.height + gap
             })
         })
+        places = w.map((width, i) => ({ x: left + w.slice(0, i).reduce((a, b) => a + b + gap, 0), width: width }))
         contentHeight = Math.max(...bottom) + 56 // room for "+ Add Card"
     }
 
@@ -184,6 +196,55 @@ Flickable {
         next[shortest].push(id)
         columns = next
         client.saveLayout(columns, collapsed)
+        syncCards()
+    }
+
+    function defaultName(index) {
+        const count = columns.length
+        const named = count === 2 ? ["Left Deck", "Right Deck"] : count === 3 ? ["Left Column", "Center Stage", "Right Console"] : []
+        return named[index] || "Column " + (index + 1)
+    }
+    function save(changes) {
+        client.saveLayoutOptions(columns, collapsed, changes)
+    }
+    function setOption(key, value) {
+        const next = Object.assign({}, options)
+        next[key] = value
+        options = next
+        const change = {}
+        change[key] = value
+        save(change)
+        arrange()
+    }
+    function setColumnName(index, name) {
+        const names = columns.map((c, i) => (options.names || [])[i] || "")
+        names[index] = name.trim().slice(0, 60)
+        setOption("names", names)
+    }
+    // Shrinking moves the cards of the columns that go to the end of the last one that stays.
+    function setColumnCount(count) {
+        if (count < 2 || count > 6)
+            return
+        const next = columns.slice(0, count).map(c => Array.from(c))
+        while (next.length < count)
+            next.push([])
+        columns.slice(count).forEach(c => next[count - 1].push(...c))
+        columns = next
+        client.saveLayout(columns, collapsed)
+        syncCards()
+    }
+    // Its cards go to the neighbour on the left, or to the new first column.
+    function removeColumn(index) {
+        if (columns.length <= 2)
+            return
+        const next = columns.map(c => Array.from(c))
+        const gone = next.splice(index, 1)[0]
+        next[Math.max(0, index - 1)].push(...gone)
+        columns = next
+        const names = Array.from(options.names || [])
+        names.splice(index, 1)
+        options = Object.assign({}, options, { names: names })
+        save({ names: names })
         syncCards()
     }
 
@@ -285,6 +346,72 @@ Flickable {
     Component { id: music; LibraryCard { client: board.client } }
     Component { id: station; StationCard { client: board.client } }
 
+    // Column headings: name, number of cards, rename and remove.
+    Repeater {
+        model: board.places.length
+        delegate: Item {
+            id: heading
+            required property int index
+            readonly property var place: board.places[index] || ({ x: 0, width: 0 })
+            property bool editing: false
+            x: place.x
+            y: 12
+            width: place.width
+            height: board.headerHeight
+            Row {
+                visible: !heading.editing
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                PlainText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: (board.options.names || [])[heading.index] || board.defaultName(heading.index)
+                    color: Theme.muted
+                    font.pixelSize: 12
+                    font.weight: Font.Bold
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: (board.columns[heading.index] || []).length
+                    color: Theme.dim
+                    font.pixelSize: 11
+                }
+                GButton {
+                    flat_: true
+                    text: "✎"
+                    onClicked: {
+                        rename.text = (board.options.names || [])[heading.index] || board.defaultName(heading.index)
+                        heading.editing = true
+                        rename.forceActiveFocus()
+                    }
+                }
+            }
+            GField {
+                id: rename
+                visible: heading.editing
+                width: parent.width
+                maximumLength: 60
+                onAccepted: { board.setColumnName(heading.index, text); heading.editing = false }
+                Keys.onEscapePressed: heading.editing = false
+            }
+            GButton {
+                anchors.right: parent.right
+                visible: !heading.editing && board.columns.length > 2
+                flat_: true
+                text: "✕"
+                onClicked: board.removeColumn(heading.index)
+            }
+        }
+    }
+
+    GButton {
+        objectName: "columnsButton"
+        x: 140
+        y: board.contentHeight - 50
+        visible: board.client.connected
+        text: "📐 Columns"
+        onClicked: columnsMenu.open()
+        ColumnsMenu { id: columnsMenu; board: board_; y: -implicitHeight - 4 }
+    }
     GButton {
         x: 24
         y: board.contentHeight - 50
@@ -305,15 +432,7 @@ Flickable {
             }
         }
     }
-    Component {
-        id: branding
-        SettingsCard {
-            client: board.client
-            fields: [["StationName", "Station name"], ["PageTitle", "Page title"], ["ShowTitle", "Show title"],
-                     ["HostName", "Host name"], ["StationTagline", "Tagline"], ["GenreTag", "Genre"],
-                     ["AccentColor", "Accent colour (#rrggbb)"]]
-        }
-    }
+    Component { id: branding; BrandingCard { client: board.client } }
     Component {
         id: encoding
         SettingsCard { client: board.client; fields: [["Bitrate", "MP3 bitrate (kbit/s)"]] }

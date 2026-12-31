@@ -39,7 +39,7 @@ Column {
         width: parent.width
         height: 80
         radius: 8
-        color: "#0f1013"
+        color: Theme.panel
         Canvas {
             id: graph
             anchors.fill: parent
@@ -50,7 +50,7 @@ Column {
             onPaint: {
                 const c = getContext("2d")
                 c.reset()
-                c.strokeStyle = "#232730"
+                c.strokeStyle = Theme.cardBorder
                 c.beginPath()
                 c.moveTo(0, height / 2)
                 c.lineTo(width, height / 2)

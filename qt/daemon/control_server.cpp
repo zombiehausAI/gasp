@@ -1,5 +1,6 @@
 #include "control_server.h"
 #include "art.h"
+#include "themes.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -77,6 +78,9 @@ QJsonObject ControlServer::state() const {
             {"activeStationId", active->id()},
             {"stations", list},
             {"port", listenerPort_},
+            // The console follows the web theme unless told not to.
+            {"theme", theme(profile_.dataDir(), profile_.value("SyncConsoleThemeWithWeb").toBool(true)
+                                                    ? profile_.text("WebTheme", "dark") : QStringLiteral("dark"))},
             {"profile", profile_.name()}};
 }
 
@@ -194,6 +198,8 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
             error(400, reason);
     } else if (path == "/v1/chat" || path == "/v1/requests" || path == "/v1/history" || path == "/v1/poll") {
         listenerRoutes(socket, request);
+    } else if (path == "/v1/themes" && get) {
+        ok({{"themes", themes(profile_.dataDir())}, {"directory", profile_.dataDir() + "/themes"}});
     } else if (path == "/v1/audition") {
         auditionRoutes(socket, request);
     } else if (path == "/v1/profiles") {

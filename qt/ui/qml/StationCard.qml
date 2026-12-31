@@ -70,8 +70,8 @@ Column {
     Label { text: "Format" }
     GCombo {
         width: parent.width
-        model: [{ id: "Mp3", name: "MP3" }, { id: "Aac", name: "AAC" }]
-        currentIndex: root.value("AudioFormat") === "Aac" ? 1 : 0
+        model: [{ id: "Mp3", name: "MP3" }, { id: "Aac", name: "AAC" }, { id: "Opus", name: "Opus (Ogg)" }, { id: "Flac", name: "FLAC (lossless, Ogg)" }]
+        currentIndex: Math.max(0, ["Mp3", "Aac", "Opus", "Flac"].indexOf(root.value("AudioFormat")))
         onActivated: root.set("AudioFormat", currentValue)
     }
     Label { text: "Bitrate (kbit/s)" }

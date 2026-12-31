@@ -14,6 +14,8 @@ public:
     bool live() const { return live_; }
     int listeners() const { return listeners_; }
     QList<QByteArray> preRoll() const { return preRoll_; }
+    // What an Ogg stream needs before any other page: sent first to each new listener.
+    QByteArray header() const { return header_; }
     void setLive(bool live);
     void push(const QByteArray &data);
     void addListener() { ++listeners_; }
@@ -23,6 +25,8 @@ signals:
     void liveChanged(bool live);
 private:
     QList<QByteArray> preRoll_;
+    QByteArray header_;
+    bool inHeader_ = false;
     qsizetype preRollSize_ = 0;
     int listeners_ = 0;
     bool live_ = false;

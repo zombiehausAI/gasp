@@ -330,6 +330,25 @@ private slots:
         QTRY_VERIFY(client->poll().value("poll").toMap().isEmpty());
         activate("emoji");
 
+        // More columns, and another theme.
+        activate("columnsButton");
+        QTRY_VERIFY(find(window->contentItem(), "moreColumns"));
+        activate("moreColumns");
+        QTRY_COMPARE(profile.layout().value("columns").toArray().size(), 4);
+        activate("fewerColumns");
+        QTRY_COMPARE(profile.layout().value("columns").toArray().size(), 3);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(300);
+        QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, "card-web-branding")));
+        QTRY_VERIFY(find(window->contentItem(), "theme-light"));
+        activate("theme-light");
+        QTRY_COMPARE(client->state().value("theme").toMap().value("id").toString(), "light");
+        if (!shot.isEmpty()) {
+            board->setProperty("contentY", 0);
+            QTest::qWait(900);
+            window->grabWindow().save(shot + ".light.png");
+        }
+
         // Many stations scroll within the bar and keep their place when something changes.
         for (int i = 0; i < 38; ++i)
             QVERIFY2(stations.add(&error), qPrintable(error));

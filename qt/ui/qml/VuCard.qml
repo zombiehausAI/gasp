@@ -11,8 +11,8 @@ Column {
         width: parent.width
         height: 116
         radius: 12
-        color: "#0f1013"
-        border.color: "#22252c"
+        color: Theme.panel
+        border.color: Theme.panelBorder
         Row {
             anchors.centerIn: parent
             spacing: Math.max(0, (parent.width - 240) / 3)

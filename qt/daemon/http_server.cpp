@@ -1,5 +1,6 @@
 #include "http_server.h"
 #include "art.h"
+#include "themes.h"
 
 #include <QCryptographicHash>
 #include <QFile>
@@ -25,6 +26,10 @@ void reply(QTcpSocket *socket, const Request &request, int status, const QByteAr
 
 void json(QTcpSocket *socket, const Request &request, const QJsonDocument &doc, int status = 200) {
     http::json(socket, request, doc, status, kCors);
+}
+
+QByteArray contentType(const QString &format) {
+    return format == "Aac" ? "audio/aac" : format == "Opus" || format == "Flac" ? "audio/ogg" : "audio/mpeg";
 }
 
 // Header values must not be able to start a new header line.
@@ -100,7 +105,7 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
             path = "/api/" + match.captured(2);
         }
     }
-    static const QRegularExpression mounted(QStringLiteral("^/([^/.]+)(\\.mp3|\\.aac)?$"));
+    static const QRegularExpression mounted(QStringLiteral("^/([^/.]+)(\\.mp3|\\.aac|\\.ogg|\\.opus|\\.flac)?$"));
     bool isStream = false;
     if (const auto match = mounted.match(path); match.hasMatch()) {
         Station *named = stations_.byMountOrId(match.captured(1));
@@ -193,7 +198,7 @@ void HttpServer::stream(QTcpSocket *socket, const Request &request, Station &sta
         return;
     }
     const bool chunked = request.http11;
-    socket->write(http::head(200, station.format() == "Aac" ? "audio/aac" : "audio/mpeg",
+    socket->write(http::head(200, contentType(station.format()),
                              kCors + "icy-name: " + headerSafe(stationName(station)) + "\r\nicy-br: "
                                  + QByteArray::number(station.bitrate())
                                  + "\r\nCache-Control: no-cache, no-store, must-revalidate\r\nAccept-Ranges: none\r\n"
@@ -208,6 +213,8 @@ void HttpServer::stream(QTcpSocket *socket, const Request &request, Station &sta
             return;
         socket->write(chunked ? QByteArray::number(data.size(), 16) + "\r\n" + data + "\r\n" : data);
     };
+    if (!hub.header().isEmpty())
+        send(hub.header());
     for (const QByteArray &data : hub.preRoll())
         send(data);
     hub.addListener();
@@ -332,6 +339,7 @@ QJsonObject HttpServer::branding(const Station &station) const {
     };
     return {{"type", "branding"}, {"stationName", stationName(station)}, {"pageTitle", pageTitle(station)},
             {"accentColor", setting("AccentColor", "#ef4444")}, {"theme", setting("WebTheme", "dark")},
+            {"customThemeVariables", customVariables(theme(profile_.dataDir(), setting("WebTheme", "dark")))},
             {"bannerUrl", "banner.jpg"}, {"logoUrl", ""}, {"enableSongRequests", station.enabled("EnableSongRequests")},
             {"streamUrl", "/" + station.mount()}, {"defaultVisualizerMode", "bars"}};
 }

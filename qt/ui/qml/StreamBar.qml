@@ -11,7 +11,7 @@ Row {
         height: 10
         radius: 5
         anchors.verticalCenter: parent.verticalCenter
-        color: "#0d0f12"
+        color: Theme.sunken
         Rectangle {
             width: parent.width * Math.pow(Math.min(1, bar.level), 0.65)
             height: parent.height

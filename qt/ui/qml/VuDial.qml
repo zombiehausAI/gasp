@@ -30,7 +30,7 @@ Item {
         y: 16
         width: 2
         height: 60
-        color: "#ffffff"
+        color: Theme.needle
         transformOrigin: Item.Bottom
         rotation: dial.level <= 0.002 ? -45 : -45 + Math.pow(Math.min(1, dial.level), 0.52) * 85
         Behavior on rotation { NumberAnimation { duration: 80; easing.type: Easing.OutCubic } }

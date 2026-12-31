@@ -35,6 +35,7 @@ add_library(gaspcore STATIC
     daemon/microphone.cpp
     daemon/sound.cpp
     daemon/social.cpp
+    daemon/themes.cpp
     daemon/mpris.cpp
     daemon/soundboard.cpp
     daemon/playlists.cpp
@@ -79,7 +80,7 @@ if(Qt6Quick_FOUND)
                   ui/qml/ParamSlider.qml ui/qml/EqCard.qml ui/qml/ProcessorCard.qml
                   ui/qml/SoundCard.qml ui/qml/PlainText.qml ui/qml/ChatCard.qml ui/qml/RequestsCard.qml
                   ui/qml/MediaCard.qml
-                  ui/qml/AuditionStrip.qml ui/qml/ProfileMenu.qml ui/qml/RemotesDialog.qml ui/qml/PollCard.qml)
+                  ui/qml/AuditionStrip.qml ui/qml/ProfileMenu.qml ui/qml/RemotesDialog.qml ui/qml/PollCard.qml ui/qml/BrandingCard.qml ui/qml/ColumnsMenu.qml)
     target_include_directories(gaspui PUBLIC ui)
     target_link_libraries(gaspui PUBLIC Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 

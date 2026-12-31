@@ -1,4 +1,5 @@
 #include "art.h"
+#include "themes.h"
 #include "control_server.h"
 #include "http_server.h"
 #include "instance_lock.h"
@@ -585,6 +586,75 @@ private slots:
         QVERIFY(post(f.server.port(), "/api/chat", "{\"sender\":\"Annie\",\"text\":\"x\"}", "203.0.113.11")
                     .startsWith("HTTP/1.1 400"));
         QVERIFY(post(f.server.port(), "/api/chat", "{\"sender\":\"Annie\",\"text\":\"x\"}").startsWith("HTTP/1.1 200"));
+    }
+
+    void oggStreamsGiveLateListenersTheHeaders_data() {
+        QTest::addColumn<QString>("format");
+        QTest::addColumn<QString>("codec");
+        QTest::newRow("opus") << "Opus" << "opus";
+        QTest::newRow("flac") << "Flac" << "flac";
+    }
+    void oggStreamsGiveLateListenersTheHeaders() {
+        QFETCH(QString, format);
+        QFETCH(QString, codec);
+        Fixture f;
+        QString error;
+        QVERIFY2(f.stations.update(f.station.id(), {{"AudioFormat", format}}, &error), qPrintable(error));
+        QVERIFY2(f.station.start(&error), qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(!f.station.hub().header().isEmpty(), 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.station.hub().preRoll().isEmpty(), 8000);
+        QTest::qWait(2500); // well past the start of the stream
+        const QByteArray reply = fetch(f.server.port(), "/stream.ogg", 9000);
+        QVERIFY(reply.contains("Content-Type: audio/ogg"));
+        // Undo the chunked encoding, then let FFmpeg judge what a late listener received.
+        QByteArray body = reply.mid(reply.indexOf("\r\n\r\n") + 4), stream;
+        for (qsizetype at = 0, end; (end = body.indexOf("\r\n", at)) >= 0;) {
+            const qsizetype size = body.mid(at, end - at).toLongLong(nullptr, 16);
+            stream += body.mid(end + 2, size);
+            at = end + 4 + size;
+        }
+        QFile file(f.dir.filePath("late.ogg"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(stream);
+        file.close();
+        QProcess probe;
+        probe.start("ffmpeg", {"-hide_banner", "-i", file.fileName(), "-f", "null", "-"});
+        QVERIFY(probe.waitForFinished(10000));
+        const QByteArray report = probe.readAllStandardError();
+        QVERIFY2(probe.exitCode() == 0 && report.contains("Audio: " + codec.toLatin1()), report.constData());
+    }
+
+    void themesAndColumnLayout() {
+        Fixture f;
+        QString problem;
+        QVERIFY(f.stations.add(&problem)); // saving stations must not blank the branding
+        QCOMPARE(f.profile.editable().value("StationName").toString(), "GASP");
+        QCOMPARE(f.profile.editable().value("HostName").toString(), "Gasp DJ");
+        QDir().mkpath(f.dir.filePath("themes"));
+        QFile file(f.dir.filePath("themes/mine.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{\"id\":\"mine\",\"name\":\"Mine\",\"bgDark\":\"#123456\",\"cardBg\":\"url(x)\",\"cssVariables\":{\"--extra\":\"1px\"}}");
+        file.close();
+        QCOMPARE(themes(f.dir.path()).size(), 12);
+        const QJsonObject mine = theme(f.dir.path(), "mine");
+        QVERIFY(!mine.contains("cardBg"));
+        QCOMPARE(customVariables(mine).value("--bg-dark").toString(), "#123456");
+        QVERIFY(customVariables(theme(f.dir.path(), "goth")).isEmpty());
+        QCOMPARE(theme(f.dir.path(), "gone").value("id").toString(), "dark");
+        QString error;
+        QVERIFY2(f.stations.updateProfile({{"WebTheme", "mine"}}, &error), qPrintable(error));
+        QVERIFY(fetch(f.server.port(), "/api/branding").contains("--extra"));
+
+        QJsonObject layout = f.profile.layout();
+        layout.insert("names", QJsonArray{"A", "B", "C"});
+        layout.insert("mode", "WideLeft");
+        QVERIFY2(f.profile.setLayout(layout, &error), qPrintable(error));
+        // A change of cards alone keeps the headings.
+        QVERIFY(f.profile.setLayout({{"columns", layout.value("columns")}, {"collapsed", QJsonArray()}}, &error));
+        QCOMPARE(f.profile.layout().value("mode").toString(), "WideLeft");
+        QCOMPARE(f.profile.layout().value("names").toArray().size(), 3);
+        layout.insert("mode", "Nonsense");
+        QVERIFY(!f.profile.setLayout(layout, &error));
     }
 
     void playlistsRoundTripAndStayInTheirFolder() {

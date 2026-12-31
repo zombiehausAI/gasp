@@ -41,7 +41,7 @@ Rectangle {
                     width: content.width + 20
                     height: 34
                     radius: 8
-                    color: selected ? "#1a1d26" : Theme.pill
+                    color: selected ? Theme.selected : Theme.pill
                     border.color: selected ? Theme.accent : Theme.cardBorder
 
                     MouseArea {

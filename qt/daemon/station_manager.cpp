@@ -30,7 +30,7 @@ bool validSetting(const QString &key, const QJsonValue &value) {
     if (key == "TargetProcessName" || key == "CaptureDeviceId")
         return text(256);
     if (key == "AudioFormat")
-        return value == "Mp3" || value == "Aac";
+        return value == "Mp3" || value == "Aac" || value == "Opus" || value == "Flac";
     if (key == "Bitrate")
         return value.toInt(-1) >= 32 && value.toInt(-1) <= 320;
     if (key == "AppStreamVolume")
@@ -177,9 +177,13 @@ bool StationManager::save(const QList<QJsonObject> &configs, const QString &acti
     for (const QJsonObject &config : configs) {
         array.append(config);
         if (config.value("IsPrimary").toBool()) {
-            for (const char *key : kMirrored)
-                if (config.contains(QLatin1String(key)))
-                    mirrored.insert(QLatin1String(key), config.value(QLatin1String(key)));
+            for (const char *key : kMirrored) {
+                const QString name = QLatin1String(key);
+                // Never set: writing "" would hide the default, here and in 1.x.
+                const bool unset = config.value(name) == "" && profile_.value(name).toString().isEmpty();
+                if (config.contains(name) && !unset)
+                    mirrored.insert(name, config.value(name));
+            }
             mirrored.insert("StreamMountPoint", config.value("MountPoint"));
         }
     }

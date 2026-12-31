@@ -38,7 +38,7 @@ Column {
                 height: 8
                 radius: 4
                 anchors.verticalCenter: parent.verticalCenter
-                color: "#0d0f12"
+                color: Theme.sunken
                 Rectangle { width: parent.width * Math.min(1, -meter.db / 12); height: parent.height; radius: 4; color: Theme.yellow }
             }
             Text { width: 44; horizontalAlignment: Text.AlignRight; text: meter.db.toFixed(1); color: Theme.muted; font.pixelSize: 10; font.family: "monospace" }

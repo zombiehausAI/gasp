@@ -39,7 +39,7 @@ jobs:
           path: |
             ~/.cache/gasp-portable/qt
             ~/.cache/gasp-portable/aqt
-            ~/.cache/gasp-portable/ffmpeg-2
+            ~/.cache/gasp-portable/ffmpeg-3
           key: portable-${{ hashFiles('packaging/portable.sh') }}
       - name: Build, test and package
         run: bash gasp.sh package
