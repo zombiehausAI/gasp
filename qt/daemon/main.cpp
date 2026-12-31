@@ -254,6 +254,9 @@ int main(int argc, char **argv) {
         control.setRotation(&rotation);
         gasp::VoiceTracks voiceTracks(stations, dataDir);
         control.setVoiceTracks(&voiceTracks);
+        gasp::VirtualSink virtualSink(stations, profile, targets);
+        control.setVirtualSink(&virtualSink);
+        virtualSink.restoreIfUsed();
         if (!control.listenLocal(cli.value("control-socket"))) {
             std::fprintf(stderr, "gaspd: cannot create the control socket %s\n", qPrintable(cli.value("control-socket")));
             return 1;

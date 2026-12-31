@@ -8,6 +8,7 @@
 #include "plugins.h"
 #include "relays.h"
 #include "rotation.h"
+#include "virtual_sink.h"
 #include "voice_tracks.h"
 #include "station_manager.h"
 
@@ -33,6 +34,7 @@ public:
     void setNetwork(Network *network) { network_ = network; }
     void setRotation(Rotation *rotation) { rotation_ = rotation; }
     void setVoiceTracks(VoiceTracks *voiceTracks) { voiceTracks_ = voiceTracks; }
+    void setVirtualSink(VirtualSink *sink) { virtualSink_ = sink; }
     // Plays one track to this machine's speakers only; it never reaches a station.
     Player &audition() { return audition_; }
     bool listenLocal(const QString &socketPath);
@@ -74,6 +76,7 @@ private:
     Network *network_ = nullptr;
     Rotation *rotation_ = nullptr;
     VoiceTracks *voiceTracks_ = nullptr;
+    VirtualSink *virtualSink_ = nullptr;
     ApiKeys &keys_;
     QLocalServer local_;
     std::unique_ptr<QTcpServer> tcp_;

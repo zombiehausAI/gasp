@@ -62,6 +62,7 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET, POST `/v1/network` | any of `upnp`, `restrict`, `port` (restarts the engine), `customUrl`, `https`, `reverseProxy`, or `{refresh: true}` | Settings, `status`, and the `local`, `lan`, `internet` and `stream` addresses |
 | GET, POST `/v1/rotation` | one of `{set: settings}`, `{add: {bin, track}}`, `{addPlaying: bin}`, `{import: {bin, playlist}}`, `{remove: {bin, index}}`, `{clear: bin}`, `{generate: true}`; bins are `heavy`, `medium`, `gold`, `jingle` | Rules, `bins`, `report`. Generating queues about an hour on the active station |
 | GET, POST `/v1/voicetracks` | `{record: bool}`, `{commit: name}` (queued as the next song) or `{remove: name}`. `/v1/audition` takes `recording` to preview one | `{recording, seconds, recordings}` |
+| GET, POST `/v1/virtualsink` | `{action}` (`setup` or `use` creates the sinks and makes `gasp_sink` the active station's source; `default`, `restore`, `remove`) or `{move: index, toGasp}` | `{available, problem, created, isDefault, onStation, apps}` |
 | GET `/v1/profiles/export` | query `name` | `{name, data}`: the profile as saved. `POST /v1/profiles` with `{action: "import", name, data}` brings one in under a free name |
 
 Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`

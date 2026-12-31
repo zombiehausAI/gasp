@@ -1308,6 +1308,63 @@ private slots:
         QVERIFY(tracks.describe().value("recordings").toArray().isEmpty());
     }
 
+    void setsUpTheVirtualSink() {
+        Fixture f;
+        // A stand-in for pactl that keeps its "sinks" in files: the real audio server is not touched.
+        const QString state = f.dir.filePath("audio");
+        QDir().mkpath(state);
+        QFile script(f.dir.filePath("pactl"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write(("#!/bin/sh\ncd '" + state + "'\n"
+                      "echo \"$*\" >> calls\n"
+                      "case \"$*\" in\n"
+                      "  'list short sinks') printf '1\\tspeakers\\n'; [ -f gasp_sink ] && printf '2\\tgasp_sink\\n';"
+                      " [ -f gasp_mic ] && printf '3\\tgasp_mic\\n'; true;;\n"
+                      "  get-default-sink) cat default 2>/dev/null || echo speakers;;\n"
+                      "  set-default-sink*) echo \"$2\" > default;;\n"
+                      "  load-module*sink_name=gasp_sink*) touch gasp_sink; echo 10;;\n"
+                      "  load-module*sink_name=gasp_mic*) touch gasp_mic; echo 11;;\n"
+                      "  'list short modules') printf '10\\tmodule-null-sink\\tsink_name=gasp_sink x\\n'\n"
+                      "    printf '11\\tmodule-null-sink\\tsink_name=gasp_mic\\n12\\tmodule-null-sink\\tsink_name=other\\n';;\n"
+                      "  'unload-module 10') rm gasp_sink;;\n"
+                      "  'unload-module 11') rm gasp_mic;;\n"
+                      "  '-f json list sink-inputs') echo '[{\"index\":7,\"sink\":1,\"properties\":{\"application.name\":\"Player\"}},"
+                      "{\"index\":8,\"sink\":1,\"properties\":{\"application.name\":\"gasp-local-monitor\"}}]';;\n"
+                      "esac\n").toUtf8());
+        script.close();
+        script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+
+        VirtualSink sink(f.stations, f.profile, f.targets);
+        sink.program = script.fileName();
+        QString error;
+        const auto calls = [&] {
+            QFile log(state + "/calls");
+            return log.open(QIODevice::ReadOnly) ? log.readAll() : QByteArray();
+        };
+        QVERIFY(!sink.describe().value("created").toBool());
+        QVERIFY2(sink.change({{"action", "setup"}}, &error), qPrintable(error));
+        QCOMPARE(int(f.station.sourceType()), int(SourceType::Device));
+        QCOMPARE(f.station.text("CaptureDeviceId"), "gasp_sink");
+        QVERIFY(sink.describe().value("created").toBool() && sink.describe().value("onStation").toBool());
+        QCOMPARE(sink.describe().value("apps").toArray().size(), 1); // our own monitor is not offered
+        QVERIFY(sink.change({{"action", "setup"}}, &error));
+        QCOMPARE(calls().count("load-module"), 2); // never a second sink of a name
+
+        QVERIFY(sink.change({{"move", 7}, {"toGasp", true}}, &error));
+        QVERIFY(calls().contains("move-sink-input 7 gasp_sink"));
+        QVERIFY(sink.change({{"action", "default"}}, &error));
+        QVERIFY(sink.describe().value("isDefault").toBool());
+        QVERIFY2(sink.change({{"action", "remove"}}, &error), qPrintable(error));
+        QVERIFY(!sink.describe().value("isDefault").toBool());
+        QVERIFY(!sink.describe().value("created").toBool());
+        QVERIFY(!calls().contains("unload-module 12"));
+        sink.restoreIfUsed(); // the station still captures it, as after a reboot
+        QVERIFY(sink.describe().value("created").toBool());
+
+        sink.program = f.dir.filePath("missing");
+        QVERIFY(!sink.describe().value("available").toBool());
+    }
+
     void onlyOneEngine() {
         QTemporaryDir dir;
         InstanceLock first(dir.path());

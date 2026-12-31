@@ -210,6 +210,15 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
             }
         }
         ok(relays_->describe());
+    } else if (path == "/v1/virtualsink" && virtualSink_) {
+        if (post) {
+            QString reason;
+            if (!virtualSink_->change(QJsonDocument::fromJson(request.body).object(), &reason)) {
+                error(400, reason);
+                return;
+            }
+        }
+        ok(virtualSink_->describe());
     } else if (path == "/v1/network" && network_) {
         if (post) {
             QString reason;

@@ -14,6 +14,8 @@ Column {
 
     component Label: Text { color: Theme.muted; font.pixelSize: 12 }
 
+    VirtualSinkPanel { width: parent.width; client: root.client }
+
     Label { text: "Microphone" }
     GCombo {
         width: parent.width

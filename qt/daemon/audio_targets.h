@@ -16,10 +16,10 @@ public:
     void watch(); // polls pw-dump; does nothing harmful if it is missing
     const QJsonObject &current() const { return current_; }
     void set(const QJsonObject &targets);
+    void refresh(); // looks again now rather than at the next poll
 signals:
     void changed();
 private:
-    void refresh();
     QJsonObject current_;
     QTimer timer_;
     QProcess process_;

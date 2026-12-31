@@ -20,6 +20,7 @@ add_library(gaspcore STATIC
     daemon/automation.cpp
     daemon/ingest.cpp
     daemon/relays.cpp
+    daemon/virtual_sink.cpp
     daemon/network.cpp
     daemon/rotation.cpp
     daemon/voice_tracks.cpp
@@ -94,7 +95,7 @@ if(Qt6Quick_FOUND)
                   ui/qml/ListenersCard.qml ui/qml/WatchdogCard.qml ui/qml/SchedulerCard.qml ui/qml/RelayCard.qml
                   ui/qml/VoiceCard.qml ui/qml/PluginsCard.qml
                   ui/qml/Clipboard.qml ui/qml/StationsCard.qml ui/qml/NetworkCard.qml ui/qml/RotationCard.qml
-                  ui/qml/VoiceTrackCard.qml)
+                  ui/qml/VoiceTrackCard.qml ui/qml/VirtualSinkPanel.qml)
     target_include_directories(gaspui PUBLIC ui)
     target_link_libraries(gaspui PUBLIC Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 

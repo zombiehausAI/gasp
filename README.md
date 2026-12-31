@@ -51,6 +51,7 @@
 - **A DJ from elsewhere:** set a station's source to Icecast ingest and give the DJ the server, port, mount and password shown in Station Settings. BUTT, Mixxx and FFmpeg work as they do with Icecast 2. The password goes over plain HTTP, so use a network you trust, a VPN, or a TLS proxy.
 - **Automation:** a dead-air watchdog that restarts a stopped player or sounds an alarm, and a scheduler that plays sounds, posts in the chat, switches themes or starts polls by the clock.
 - **Relaying:** mix up to eight remote MP3, AAC, Ogg or FLAC streams into a station, with volume, mute, fade-in, a private headphone cue, and a hand-off that gives the programme to your guests. A remote gasp station’s track titles are passed on.
+- **Gasp virtual sink:** in the Multi-Input Audio Mixer card, create `gasp_sink`, send applications into it and broadcast only those. Needs `pactl`.
 - **Channels and network:** choose which station is the main one; LAN, internet and player addresses; a port mapping on your router (UPnP, off unless switched on or already set in your profile); and an option to serve only your own network.
 - **Rotation and voice tracks:** fill category bins and queue an hour from a clock wheel with artist and song separation; record a link off air and play it next.
 - **Voice effects:** the six built-in voices, and your own JSON effect chains in `~/.gasp/voice_effects`.

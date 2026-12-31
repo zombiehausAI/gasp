@@ -120,6 +120,9 @@ private slots:
         control.setRotation(&rotation);
         VoiceTracks voiceTracks(stations, dir.path());
         control.setVoiceTracks(&voiceTracks);
+        VirtualSink virtualSink(stations, profile, targets);
+        virtualSink.program = dir.filePath("no-pactl"); // the real audio server is not touched
+        control.setVirtualSink(&virtualSink);
         QVERIFY(control.listenLocal(dir.filePath("run/control.sock")));
 
         QStringList warnings;
@@ -357,6 +360,9 @@ private slots:
         find(window->contentItem(), "relayUrl")->setProperty("text", "http://127.0.0.1:9/stream");
         activate("addRelay");
         QTRY_COMPARE(relays.describe().value("relays").toArray().size(), 1);
+
+        QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, "card-audio-routing")));
+        QTRY_VERIFY(find(window->contentItem(), "setupSink"));
 
         // Channels, network, rotation and voice tracks.
         for (const char *card : {"card-station-manager", "card-network-access", "card-rotation-rules", "card-voice-tracking"})
