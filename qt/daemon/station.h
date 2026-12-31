@@ -7,6 +7,7 @@
 #include "sound.h"
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QJsonObject>
 
 #include <memory>
@@ -64,6 +65,14 @@ public:
     void titleFromDj(const QString &title, const QString &artist);
     // How long neither the programme nor the microphone has made a sound; 0 off air.
     qint64 quietMs() const { return live() ? sinceSound_.elapsed() : 0; }
+    // Relayed streams mixed into the programme, and the title to announce while one has it.
+    void addGuest(const QString &id, const QByteArray &frames);
+    void removeGuest(const QString &id);
+    bool hasGuests() const { return !guests_.isEmpty(); }
+    void setGuestTitle(const std::optional<Track> &track);
+    // Hands the programme over to the guests, or takes it back, over eight seconds.
+    void setHandOff(bool on) { handingOff_ = on; }
+    bool handOff() const { return handingOff_; }
     // While on mic the programme is ducked and the microphone's audio is mixed over it.
     void setOnMic(bool on);
     void addMic(const QByteArray &frames);
@@ -97,12 +106,16 @@ private:
     QTimer silence_;
     QElapsedTimer sinceAudio_, sinceSound_;
     QString dj_;
+    QHash<QString, QByteArray> guests_;
+    std::optional<OnAir> guestTitle_;
+    bool handingOff_ = false;
+    double handed_ = 0; // 0 the programme is ours, 1 it is the guests'
     QString problem_;
     std::optional<OnAir> outside_;
     QElapsedTimer outsideAt_;
     QByteArray mic_, effects_;
     Dsp dsp_;
-    std::vector<float> buffer_;
+    std::vector<float> buffer_, guestMix_;
     bool onMic_ = false;
     double duck_ = 1;
     qint64 filled_ = 0; // bytes of silence sent since the source went quiet

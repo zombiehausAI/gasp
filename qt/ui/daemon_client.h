@@ -75,6 +75,9 @@ public:
     // Any control API operation. `done` receives the reply object; failures show in `error`.
     Q_INVOKABLE void call(const QString &method, const QString &path, const QVariantMap &query,
                           const QVariantMap &body, const QJSValue &done = {});
+    // A profile to or from a file on this machine.
+    Q_INVOKABLE void exportProfile(const QString &name, const QUrl &file);
+    Q_INVOKABLE void importProfile(const QUrl &file, const QJSValue &done = {});
     // The daemon's machine, for links to its web player.
     QString host() const { return socketPath_.isEmpty() ? base_.host() : QStringLiteral("localhost"); }
 

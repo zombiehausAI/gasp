@@ -1,5 +1,6 @@
 #include "ingest.h"
 
+#include <QNetworkReply>
 #include <QTcpSocket>
 
 namespace gasp {
@@ -21,8 +22,8 @@ QString IngestSource::formatFor(const QByteArray &contentType) {
     return {};
 }
 
-IngestSource::IngestSource(QTcpSocket *socket, QByteArray initial, QString format, QObject *parent)
-    : AudioSource(parent), socket_(socket), initial_(std::move(initial)), format_(std::move(format)) {
+IngestSource::IngestSource(QIODevice *input, QByteArray initial, QString format, QObject *parent)
+    : AudioSource(parent), input_(input), initial_(std::move(initial)), format_(std::move(format)) {
     silent_.setSingleShot(true);
     silent_.setInterval(kSilentMs);
     connect(&silent_, &QTimer::timeout, this, [this] { end(QStringLiteral("the DJ stopped sending")); });
@@ -55,11 +56,16 @@ bool IngestSource::start(QString *error) {
         process_.reset();
         return false;
     }
-    if (!socket_)
+    if (!input_)
         return false;
-    socket_->setReadBufferSize(kBuffer);
-    connect(socket_, &QTcpSocket::readyRead, this, &IngestSource::pump);
-    connect(socket_, &QTcpSocket::disconnected, this, [this] { end(QStringLiteral("the DJ disconnected")); });
+    connect(input_, &QIODevice::readyRead, this, &IngestSource::pump);
+    if (auto *socket = qobject_cast<QTcpSocket *>(input_)) {
+        socket->setReadBufferSize(kBuffer);
+        connect(socket, &QTcpSocket::disconnected, this, [this] { end(QStringLiteral("the DJ disconnected")); });
+    } else if (auto *reply = qobject_cast<QNetworkReply *>(input_)) {
+        reply->setReadBufferSize(kBuffer);
+        connect(reply, &QNetworkReply::finished, this, [this] { end(QStringLiteral("the remote stream ended")); });
+    }
     p->write(initial_);
     initial_.clear();
     silent_.start();
@@ -68,10 +74,10 @@ bool IngestSource::start(QString *error) {
 }
 
 void IngestSource::pump() {
-    if (!process_ || !socket_)
+    if (!process_ || !input_)
         return;
-    while (process_->bytesToWrite() < kBuffer && socket_->bytesAvailable() > 0) {
-        process_->write(socket_->read(16 * 1024));
+    while (process_->bytesToWrite() < kBuffer && input_->bytesAvailable() > 0) {
+        process_->write(input_->read(16 * 1024));
         silent_.start();
     }
 }
@@ -93,11 +99,15 @@ void IngestSource::stop() {
         process_->waitForFinished(1000);
         process_.reset();
     }
-    if (socket_) {
-        socket_->disconnect(this);
-        QTcpSocket *socket = socket_;
-        socket_.clear();
-        socket->abort(); // deletes itself once disconnected
+    if (QIODevice *input = input_) {
+        input_.clear();
+        input->disconnect(this);
+        if (auto *socket = qobject_cast<QTcpSocket *>(input)) {
+            socket->abort(); // deletes itself once disconnected
+        } else if (auto *reply = qobject_cast<QNetworkReply *>(input)) {
+            reply->abort();
+            reply->deleteLater();
+        }
     }
 }
 

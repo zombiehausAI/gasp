@@ -60,6 +60,8 @@ QString Station::text(const char *key, const QString &fallback) const {
 std::optional<Station::OnAir> Station::onAir() const {
     if (!live())
         return std::nullopt;
+    if (guestTitle_)
+        return guestTitle_;
     if (sourceType() == SourceType::Player) {
         const Track *track = player_.current();
         if (!track || player_.state() == Player::Stopped)
@@ -84,6 +86,32 @@ void Station::setOutside(const std::optional<Track> &track, qint64 positionMs, b
     }
     if (!same)
         emit outsideChanged();
+}
+
+void Station::addGuest(const QString &id, const QByteArray &frames) {
+    if (!live())
+        return;
+    QByteArray &waiting = guests_[id];
+    waiting += frames;
+    const qsizetype excess = waiting.size() - kBytesPerSecond; // at most a second behind
+    if (excess > 0)
+        waiting.remove(0, (excess + kFrameBytes - 1) / kFrameBytes * kFrameBytes);
+}
+
+void Station::removeGuest(const QString &id) {
+    guests_.remove(id);
+}
+
+void Station::setGuestTitle(const std::optional<Track> &track) {
+    const bool same = track.has_value() == guestTitle_.has_value()
+                      && (!track || (track->title == guestTitle_->track.title && track->artist == guestTitle_->track.artist));
+    if (same)
+        return;
+    if (track)
+        guestTitle_ = OnAir{*track, 0, true};
+    else
+        guestTitle_.reset();
+    emit outsideChanged();
 }
 
 bool Station::encoderSettings(Format *format, QString *error) const {
@@ -113,6 +141,8 @@ bool Station::start(QString *error) {
     duck_ = 1;
     mic_.clear();
     effects_.clear();
+    guests_.clear();
+    handed_ = handingOff_ ? 1 : 0;
     silence_.start();
     openSource();
     emit changed();
@@ -128,6 +158,9 @@ void Station::stop() {
     left_ = right_ = 0;
     problem_.clear();
     hub_.setLive(false);
+    guests_.clear();
+    guestTitle_.reset();
+    handingOff_ = false;
     setOutside(std::nullopt);
     emit changed();
 }
@@ -287,12 +320,13 @@ void Station::deliver(QByteArray pcm) {
                 return true;
         return false;
     };
-    if (heard(pcm) || heard(mic_))
+    if (heard(pcm) || heard(mic_) || std::any_of(guests_.cbegin(), guests_.cend(), heard))
         sinceSound_.restart();
     dsp_.programme(buffer_.data(), count / 2);
 
     const double volume = std::clamp(config_.value("AppStreamVolume").toInt(100), 0, 150) / 100.0;
-    if (onMic_ || duck_ < 0.999 || volume != 1 || !mic_.isEmpty() || !effects_.isEmpty()) {
+    if (onMic_ || duck_ < 0.999 || volume != 1 || !mic_.isEmpty() || !effects_.isEmpty() || !guests_.isEmpty()
+        || handingOff_ || handed_ > 0) {
         static const double attack = std::exp(-1.0 / (0.150 * kSampleRate));
         static const double release = std::exp(-1.0 / (0.350 * kSampleRate));
         const double target = onMic_ || !effects_.isEmpty() ? std::pow(10.0, -14.0 / 20) : 1.0;
@@ -300,12 +334,22 @@ void Station::deliver(QByteArray pcm) {
         const qsizetype effected = std::min(count, effects_.size() / 2);
         const auto *voice = reinterpret_cast<const qint16 *>(mic_.constData());
         const qsizetype voiced = std::min(count, mic_.size() / 2);
+        static const double step = 1.0 / (8.0 * kSampleRate);
+        guestMix_.assign(count, 0.0f);
+        for (QByteArray &waiting : guests_) {
+            const auto *guest = reinterpret_cast<const qint16 *>(waiting.constData());
+            const qsizetype used = std::min(count, waiting.size() / 2);
+            for (qsizetype i = 0; i < used; ++i)
+                guestMix_[i] += guest[i] / 32768.0f;
+            waiting.remove(0, used * 2);
+        }
         for (qsizetype i = 0; i < count; ++i) {
             if (i % 2 == 0) {
                 const double k = duck_ > target ? attack : release;
                 duck_ = k * duck_ + (1 - k) * target;
+                handed_ = std::clamp(handed_ + (handingOff_ ? step : -step), 0.0, 1.0);
             }
-            buffer_[i] = float(buffer_[i] * duck_ * volume) + (i < voiced ? voice[i] / 32768.0f : 0.0f)
+            buffer_[i] = float((buffer_[i] * volume * (1 - handed_) + guestMix_[i]) * duck_) + (i < voiced ? voice[i] / 32768.0f : 0.0f)
                          + (i < effected ? effect[i] / 32768.0f : 0.0f);
         }
         mic_.remove(0, voiced * 2);
@@ -327,7 +371,7 @@ void Station::deliver(QByteArray pcm) {
 // Keeps the stream flowing when the source delivers nothing, so listeners stay connected and
 // the microphone is still heard.
 void Station::fillSilence() {
-    const qint64 quiet = sinceAudio_.elapsed() - (onMic_ || !effects_.isEmpty() ? 60 : 200);
+    const qint64 quiet = sinceAudio_.elapsed() - (onMic_ || !effects_.isEmpty() || !guests_.isEmpty() ? 60 : 200);
     if (quiet < 0)
         return;
     // By the clock, so that late timer ticks do not starve the stream.

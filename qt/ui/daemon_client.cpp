@@ -2,6 +2,9 @@
 #include "remotes.h"
 
 #include <QJsonArray>
+#include <QFile>
+#include <QFileInfo>
+#include <QSaveFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
@@ -116,6 +119,39 @@ void DaemonClient::call(const QString &method, const QString &path, const QVaria
         if (QJSEngine *engine = qjsEngine(this); engine && done.isCallable())
             done.call({engine->toScriptValue(data.toVariantMap())});
     });
+}
+
+void DaemonClient::exportProfile(const QString &name, const QUrl &file) {
+    QNetworkRequest out = request("/v1/profiles/export");
+    QUrl url = out.url();
+    url.setQuery("name=" + QString::fromLatin1(QUrl::toPercentEncoding(name)));
+    out.setUrl(url);
+    QNetworkReply *reply = network_.get(out);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, path = file.toLocalFile()] {
+        reply->deleteLater();
+        const QJsonObject data = QJsonDocument::fromJson(reply->readAll()).object().value("data").toObject();
+        QSaveFile target(path);
+        if (reply->error() != QNetworkReply::NoError || data.isEmpty() || !target.open(QIODevice::WriteOnly)
+            || target.write(QJsonDocument(data).toJson()) < 0 || !target.commit()) {
+            setError(QStringLiteral("could not export the profile"));
+            return;
+        }
+        // It can hold passwords.
+        QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        setError({});
+    });
+}
+
+void DaemonClient::importProfile(const QUrl &file, const QJSValue &done) {
+    QFile source(file.toLocalFile());
+    const QJsonDocument doc = source.open(QIODevice::ReadOnly) && source.size() < 200 * 1024
+                                  ? QJsonDocument::fromJson(source.readAll()) : QJsonDocument();
+    if (!doc.isObject()) {
+        setError(QStringLiteral("that file is not a gasp profile"));
+        return;
+    }
+    call("POST", "/v1/profiles", {},
+         {{"action", "import"}, {"name", QFileInfo(source).completeBaseName()}, {"data", doc.object().toVariantMap()}}, done);
 }
 
 void DaemonClient::send(const QByteArray &method, const QString &path, const QByteArray &body) {

@@ -122,6 +122,47 @@ bool Profile::copy(const QString &name, QString *error) {
     return true;
 }
 
+bool Profile::read(const QString &name, QJsonObject *out, QString *error) const {
+    if (name == name_) {
+        *out = data_;
+        out->insert("ProfileName", name_);
+        return true;
+    }
+    QFile file(dataDir_ + '/' + name + ".json");
+    if (!available().contains(name) || !file.open(QIODevice::ReadOnly)) {
+        *error = QStringLiteral("no such profile");
+        return false;
+    }
+    *out = QJsonDocument::fromJson(file.readAll()).object();
+    return true;
+}
+
+bool Profile::import(const QString &name, const QJsonObject &settings, QString *chosen, QString *error) {
+    // Something every saved profile has, so that any other JSON file is turned away.
+    if (!settings.contains("ProfileName") && !settings.contains("StationName") && !settings.contains("Stations")) {
+        *error = QStringLiteral("that file is not a gasp profile");
+        return false;
+    }
+    QString base = settings.value("ProfileName").toString().trimmed();
+    if (!validName(base))
+        base = name.trimmed();
+    if (!validName(base))
+        base = QStringLiteral("Imported");
+    QString free = base;
+    for (int i = 2; free.compare("Default", Qt::CaseInsensitive) == 0 || available().contains(free, Qt::CaseInsensitive)
+                    || QFile::exists(dataDir_ + '/' + free + ".json"); ++i)
+        free = base.left(40) + ' ' + QString::number(i);
+    QJsonObject next = settings;
+    next.insert("ProfileName", free);
+    QDir().mkpath(dataDir_);
+    if (!validName(free) || !writeJsonFile(dataDir_ + '/' + free + ".json", QJsonDocument(next))) {
+        *error = QStringLiteral("could not save the profile");
+        return false;
+    }
+    *chosen = free;
+    return true;
+}
+
 bool Profile::remove(const QString &name, QString *error) {
     if (name == name_ || name == "Default" || !available().contains(name)) {
         *error = QStringLiteral("this profile cannot be deleted");

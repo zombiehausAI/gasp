@@ -110,6 +110,8 @@ private slots:
         ControlServer control(stations, profile, targets, library, playlists, keys);
         Automation automation(stations, profile);
         control.setAutomation(&automation);
+        Relays relays(stations, profile);
+        control.setRelays(&relays);
         QVERIFY(control.listenLocal(dir.filePath("run/control.sock")));
 
         QStringList warnings;
@@ -330,6 +332,23 @@ private slots:
         QTRY_COMPARE(client->poll().value("poll").toMap().value("question").toString(), "Best?");
         activate("endPoll");
         QTRY_VERIFY(client->poll().value("poll").toMap().isEmpty());
+
+        // A profile saved to a file and brought back in, under a free name.
+        client->exportProfile("Default", QUrl::fromLocalFile(dir.filePath("exported.json")));
+        QTRY_VERIFY(QFile::exists(dir.filePath("exported.json")));
+        client->importProfile(QUrl::fromLocalFile(dir.filePath("exported.json")));
+        QTRY_VERIFY(profile.available().contains("Default 2"));
+        activate("profiles"); // loads the dialogs' QML, so a broken import would show
+        QTest::qWait(300);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(300);
+
+        // A relay, added from its card.
+        QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, "card-stream-relay")));
+        QTRY_VERIFY(find(window->contentItem(), "relayUrl"));
+        find(window->contentItem(), "relayUrl")->setProperty("text", "http://127.0.0.1:9/stream");
+        activate("addRelay");
+        QTRY_COMPARE(relays.describe().value("relays").toArray().size(), 1);
 
         // The watchdog, scheduler and listener cards.
         for (const char *card : {"card-silence-recovery", "card-event-scheduler", "card-listener-inspector"})

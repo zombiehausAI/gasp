@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs
 
 // Choosing, copying and deleting profiles.
 GButton {
@@ -16,6 +17,22 @@ GButton {
     onClicked: {
         send("GET", {})
         popup.open()
+    }
+
+    // Files on the machine showing the console, which need not be the daemon's.
+    FileDialog {
+        id: exportFile
+        title: "Export the current profile"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: ["Gasp profile (*.json)"]
+        onAccepted: button.client.exportProfile(button.client.state.profile, selectedFile)
+    }
+    FileDialog {
+        id: importFile
+        title: "Import a profile"
+        nameFilters: ["Gasp profile (*.json)"]
+        onAccepted: button.client.importProfile(selectedFile, reply => button.profiles = reply.profiles)
     }
 
     Popup {
@@ -77,6 +94,11 @@ GButton {
                     button.send("POST", { action: "copy", name: name.text })
                     name.text = ""
                 }
+            }
+            Row {
+                spacing: 6
+                GButton { text: "Export…"; onClicked: exportFile.open() }
+                GButton { text: "Import…"; onClicked: importFile.open() }
             }
             Text {
                 width: parent.width

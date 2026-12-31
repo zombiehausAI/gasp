@@ -22,6 +22,9 @@ public:
     bool choose(const QString &name, QString *error);
     bool copy(const QString &name, QString *error); // saves the current settings under a new name
     bool remove(const QString &name, QString *error);
+    // A profile's settings, for saving elsewhere, and bringing such a copy in under a free name.
+    bool read(const QString &name, QJsonObject *out, QString *error) const;
+    bool import(const QString &name, const QJsonObject &settings, QString *chosen, QString *error);
     QString dataDir() const { return dataDir_; }
     QString text(const QString &key, const QString &fallback) const;
     int number(const QString &key, int fallback) const;

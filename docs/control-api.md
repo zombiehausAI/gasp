@@ -57,6 +57,8 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET, POST `/v1/listeners` | query `station` (default: the active one); POST `{kick: id}` | `{station, count, peak, format, bitrate, listeners: [{id, address, seconds, bytes}]}` |
 | GET, POST `/v1/watchdog` | any of `Enabled`, `SilenceSeconds` (3–30), `FallbackSound`, `AutoPlayBackup`, or `{reset: true}` | Settings, `quiet` (seconds), `silent`, `incidents` |
 | GET, POST `/v1/schedule` | one of `{enabled}`, `{add: {Name, ActionType, ActionPayload, TriggerType, Minute, Hour, IntervalMinutes}}`, `{remove: id}`, `{toggle: id, on}`, `{fire: id}` | `{enabled, events}`, with `nextSeconds`. `ActionType`: 0 sound, 1 chat message, 2 web theme, 3 poll (`question \| option \| option`). `TriggerType`: 0 hourly, 1 daily, 2 interval. Actions apply to the active station |
+| GET, POST `/v1/relays` | one of `{add: {StreamUrl, Name}}` (for the active station, switched off), `{remove: id}`, `{connect: id, on}`, `{set: id, Volume, IsMuted, FadeInSeconds, PassthroughTrackMetadata}`, `{cue: id, on}`, `{handOff: bool}` | `{relays: [... connected, status, cue, title, artist], handOff}` |
+| GET `/v1/profiles/export` | query `name` | `{name, data}`: the profile as saved. `POST /v1/profiles` with `{action: "import", name, data}` brings one in under a free name |
 
 Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`
 (why a live station is silent or cannot start) and its `SourceType`, `TargetProcessName`,

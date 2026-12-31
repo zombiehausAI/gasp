@@ -1094,6 +1094,38 @@ private slots:
         QCOMPARE(automation.schedule().value("events").toArray().size(), 1);
     }
 
+    void relaysAnotherStream() {
+        Fixture f;
+        Relays relays(f.stations, f.profile);
+        QString error;
+        QVERIFY(!relays.change({{"add", QJsonObject{{"StreamUrl", "file:///etc/passwd"}}}}, &error));
+        QVERIFY2(f.station.start(&error), qPrintable(error)); // the "remote" station: a tone
+        Station *ours = f.stations.add(&error);              // silent, and now selected
+        QVERIFY2(ours, qPrintable(error));
+        QVERIFY2(ours->start(&error), qPrintable(error));
+
+        const QString url = "http://127.0.0.1:" + QString::number(f.server.port()) + "/stream";
+        QVERIFY2(relays.change({{"add", QJsonObject{{"StreamUrl", url}, {"Name", "Friend"}}}}, &error), qPrintable(error));
+        const auto relay = [&] { return relays.describe().value("relays").toArray().first().toObject(); };
+        const QString id = relay().value("Id").toString();
+        QCOMPARE(relay().value("connected").toBool(), false); // added switched off
+        QVERIFY(relays.change({{"set", id}, {"FadeInSeconds", 0}}, &error));
+        QVERIFY(relays.change({{"connect", id}, {"on", true}}, &error));
+        QTRY_VERIFY_WITH_TIMEOUT(relay().value("connected").toBool(), 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(ours->levelLeft() > 0.05, 8000);
+        // A gasp station's title is passed on.
+        QTRY_COMPARE_WITH_TIMEOUT(relay().value("artist").toString(), "Live", 8000);
+        QCOMPARE(ours->onAir().value_or(Station::OnAir{}).track.artist, "Live");
+
+        QVERIFY(relays.change({{"set", id}, {"IsMuted", true}}, &error));
+        QTRY_VERIFY_WITH_TIMEOUT(ours->levelLeft() < 0.01, 5000);
+        f.station.stop(); // the other end goes away
+        QTRY_VERIFY_WITH_TIMEOUT(!relay().value("connected").toBool(), 8000);
+        QVERIFY(!ours->onAir());
+        QVERIFY(relays.change({{"remove", id}}, &error));
+        QVERIFY(relays.describe().value("relays").toArray().isEmpty());
+    }
+
     void onlyOneEngine() {
         QTemporaryDir dir;
         InstanceLock first(dir.path());

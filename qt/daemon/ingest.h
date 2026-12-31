@@ -7,19 +7,20 @@
 
 #include <memory>
 
-class QTcpSocket;
+class QIODevice;
 
 namespace gasp {
 
-// A DJ streaming in from another computer. What they send is decoded here and then treated like
-// any other source. The data is untrusted: FFmpeg is told the format and may only read its pipe.
+// A stream from another computer: a DJ sending in, or a station being relayed. It is decoded here
+// and then treated like any other source. The data is untrusted: FFmpeg is told the format and may only read its pipe.
 class IngestSource : public AudioSource {
     Q_OBJECT
 public:
     static constexpr int kSilentMs = 30000; // a DJ who sends nothing for this long is dropped
 
-    // `initial` is what arrived along with the request headers. The socket is closed with this.
-    IngestSource(QTcpSocket *socket, QByteArray initial, QString format, QObject *parent = nullptr);
+    // `input` is a socket or a network reply, closed and deleted with this. `initial` is what arrived
+    // along with a DJ's request headers.
+    IngestSource(QIODevice *input, QByteArray initial, QString format, QObject *parent = nullptr);
     ~IngestSource() override;
     bool start(QString *error) override;
     void stop() override;
@@ -28,7 +29,7 @@ public:
 private:
     void pump();
     void end(const QString &reason);
-    QPointer<QTcpSocket> socket_;
+    QPointer<QIODevice> input_;
     QByteArray initial_;
     QString format_;
     std::unique_ptr<QProcess> process_;

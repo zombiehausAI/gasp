@@ -201,12 +201,26 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
         listenerRoutes(socket, request);
     } else if (path == "/v1/listeners") {
         listeners(socket, request);
+    } else if (path == "/v1/relays" && relays_) {
+        if (post) {
+            QString reason;
+            if (!relays_->change(QJsonDocument::fromJson(request.body).object(), &reason)) {
+                error(400, reason);
+                return;
+            }
+        }
+        ok(relays_->describe());
     } else if ((path == "/v1/watchdog" || path == "/v1/schedule") && automation_) {
         automationRoutes(socket, request);
     } else if (path == "/v1/themes" && get) {
         ok({{"themes", themes(profile_.dataDir())}, {"directory", profile_.dataDir() + "/themes"}});
     } else if (path == "/v1/audition") {
         auditionRoutes(socket, request);
+    } else if (path == "/v1/profiles/export" && get) {
+        QJsonObject settings;
+        QString reason;
+        const QString name = QUrlQuery(request.url).queryItemValue("name", QUrl::FullyDecoded);
+        profile_.read(name, &settings, &reason) ? ok({{"name", name}, {"data", settings}}) : error(404, reason);
     } else if (path == "/v1/profiles") {
         profileRoutes(socket, request);
     } else if (path == "/v1/art" && get) {
@@ -674,6 +688,9 @@ void ControlServer::profileRoutes(QIODevice *socket, const http::Request &reques
             done = profile_.copy(name, &reason);
         } else if (action == "delete") {
             done = profile_.remove(name, &reason);
+        } else if (action == "import") {
+            QString chosen;
+            done = profile_.import(name, body.value("data").toObject(), &chosen, &reason);
         }
         if (!done) {
             error(400, reason);

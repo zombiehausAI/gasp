@@ -238,6 +238,8 @@ int main(int argc, char **argv) {
         gasp::ControlServer control(stations, profile, targets, library, playlists, keys);
         gasp::Automation automation(stations, profile);
         control.setAutomation(&automation);
+        gasp::Relays relays(stations, profile);
+        control.setRelays(&relays);
         if (!server.listen(bind, static_cast<quint16>(port))) {
             std::fprintf(stderr, "gaspd: cannot listen on port %u\n", port);
             return 1;

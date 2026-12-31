@@ -4,6 +4,7 @@
 #include "library.h"
 #include "mpris.h"
 #include "playlists.h"
+#include "relays.h"
 #include "station_manager.h"
 
 #include <QLocalServer>
@@ -23,6 +24,7 @@ public:
     void setListenerPort(quint16 port) { listenerPort_ = port; }
     void setMpris(Mpris *mpris) { mpris_ = mpris; }
     void setAutomation(Automation *automation) { automation_ = automation; }
+    void setRelays(Relays *relays) { relays_ = relays; }
     // Plays one track to this machine's speakers only; it never reaches a station.
     Player &audition() { return audition_; }
     bool listenLocal(const QString &socketPath);
@@ -59,6 +61,7 @@ private:
     quint16 listenerPort_ = 0;
     Mpris *mpris_ = nullptr;
     Automation *automation_ = nullptr;
+    Relays *relays_ = nullptr;
     ApiKeys &keys_;
     QLocalServer local_;
     std::unique_ptr<QTcpServer> tcp_;
