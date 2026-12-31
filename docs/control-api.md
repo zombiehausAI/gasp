@@ -38,8 +38,8 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET, POST `/v1/profiles` | `action` (`switch`, `copy` the current settings, `delete`), `name` | `{active, profiles}`. After a switch the daemon rebuilds its engine, so clients are disconnected briefly |
 | GET `/v1/playlists` | | `{playlists}`, file names, newest first |
 | POST `/v1/playlists` | `action` (`load`, `merge`, `save`, `rename`, `duplicate`, `delete`), `name`; `station` for the first three; `to` for rename; `overwrite` for save | `{playlists}` |
-| GET `/v1/mic` | | `{live, mode, monitor, device, gain, lowCut, problem}` |
-| POST `/v1/mic` | `action` (`tap` toggles the latch or mute; `down`, `up` for holding), and/or `mode` (`PushToTalk`, `PushToMute`), `monitor`, `device`, `gain` (dB, ±12), `lowCut` | As above. A `down` not repeated within 2 s is released |
+| GET `/v1/mic` | | `{live, mode, monitor, device, gain, lowCut, effect, effects, problem}` |
+| POST `/v1/mic` | `action` (`tap` toggles the latch or mute; `down`, `up` for holding), and/or `mode` (`PushToTalk`, `PushToMute`), `monitor`, `device`, `gain` (dB, ±12), `lowCut`, `effect` | As above. A `down` not repeated within 2 s is released |
 | GET, PATCH `/v1/eq` | Profile `DjEq` keys (e.g. `LowGainDb`, `LowKill`, `Bands10Db`, `MasterGainDb`), or `{preset}` | Settings, `presets` and a 48-point `curve` |
 | GET, PATCH `/v1/processor` | `enabled`, `preset`, `drive`, `target`, `ceiling`, `width` | Settings |
 | GET `/v1/soundboard` | | `{builtin, custom, volume}` |
@@ -58,6 +58,7 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET, POST `/v1/watchdog` | any of `Enabled`, `SilenceSeconds` (3–30), `FallbackSound`, `AutoPlayBackup`, or `{reset: true}` | Settings, `quiet` (seconds), `silent`, `incidents` |
 | GET, POST `/v1/schedule` | one of `{enabled}`, `{add: {Name, ActionType, ActionPayload, TriggerType, Minute, Hour, IntervalMinutes}}`, `{remove: id}`, `{toggle: id, on}`, `{fire: id}` | `{enabled, events}`, with `nextSeconds`. `ActionType`: 0 sound, 1 chat message, 2 web theme, 3 poll (`question \| option \| option`). `TriggerType`: 0 hourly, 1 daily, 2 interval. Actions apply to the active station |
 | GET, POST `/v1/relays` | one of `{add: {StreamUrl, Name}}` (for the active station, switched off), `{remove: id}`, `{connect: id, on}`, `{set: id, Volume, IsMuted, FadeInSeconds, PassthroughTrackMetadata}`, `{cue: id, on}`, `{handOff: bool}` | `{relays: [... connected, status, cue, title, artist], handOff}` |
+| GET, POST `/v1/plugins` | `{enable: id, on}` or `{reload: true}` | `{directory, plugins: [{id, name, version, author, description, enabled, running, log}]}` |
 | GET `/v1/profiles/export` | query `name` | `{name, data}`: the profile as saved. `POST /v1/profiles` with `{action: "import", name, data}` brings one in under a free name |
 
 Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`

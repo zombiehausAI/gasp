@@ -1126,6 +1126,63 @@ private slots:
         QVERIFY(relays.describe().value("relays").toArray().isEmpty());
     }
 
+    void changesTheVoice() {
+        QTemporaryDir dir;
+        QDir().mkpath(dir.filePath("fx"));
+        QFile chain(dir.filePath("fx/loud.json"));
+        QVERIFY(chain.open(QIODevice::WriteOnly));
+        chain.write(R"({"name": "Loud", "chain": [{"effect": "Distortion", "gain": 4}]})");
+        chain.close();
+        VoiceFx voice(dir.filePath("fx"));
+        QCOMPARE(voice.available().size(), 8);
+        QByteArray tone(4410 * kFrameBytes, 0);
+        auto *samples = reinterpret_cast<qint16 *>(tone.data());
+        for (int i = 0; i < 4410; ++i)
+            samples[2 * i] = samples[2 * i + 1] = qint16(4000 * std::sin(2 * M_PI * 440 * i / kSampleRate));
+        for (const auto &entry : voice.available()) {
+            const QString id = entry.toObject().value("id").toString();
+            voice.select(id);
+            QCOMPARE(voice.selected(), id);
+            QByteArray changed = tone;
+            voice.process(changed);
+            QCOMPARE(changed == tone, id == "normal");
+        }
+        voice.select("../etc/passwd");
+        QCOMPARE(voice.selected(), "normal");
+    }
+
+    void runsPythonPlugins() {
+        Fixture f;
+        const QString folder = f.dir.filePath("plugins/echo");
+        QDir().mkpath(folder);
+        QFile script(folder + "/main.py");
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("from gasp import GaspPlugin, run_plugin\n"
+                     "class Echo(GaspPlugin):\n"
+                     "    def on_init(self, info): self.log('hello ' + info['station_name'])\n"
+                     "    def on_broadcast_state_changed(self, live):\n"
+                     "        self.log('live %s' % live)\n"
+                     "        if live: self.update_metadata('Robot', 'Beep')\n"
+                     "    def on_song_requested(self, request): self.log('asked ' + request['query'])\n"
+                     "run_plugin(Echo)\n");
+        script.close();
+        QString error;
+        Plugins plugins(f.stations, f.profile);
+        plugins.load();
+        const auto plugin = [&] { return plugins.describe().value("plugins").toArray().first().toObject(); };
+        const auto logged = [&](const QString &line) { return plugin().value("log").toArray().contains(line); };
+        QTRY_VERIFY_WITH_TIMEOUT(logged("hello GASP"), 8000);
+        QVERIFY(plugin().value("running").toBool());
+        QVERIFY2(f.station.start(&error), qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(logged("live True"), 5000);
+        QTRY_COMPARE(f.station.onAir().value_or(Station::OnAir{}).track.title, "Beep");
+        QCOMPARE(f.stations.social().postRequest(f.station.id(), true, "a", {{"query", "Song"}}).status, 200);
+        QTRY_VERIFY_WITH_TIMEOUT(logged("asked Song"), 5000);
+        QVERIFY2(plugins.enable("echo", false, &error), qPrintable(error));
+        QCOMPARE(plugin().value("running").toBool(), false);
+        QCOMPARE(plugin().value("enabled").toBool(), false);
+    }
+
     void onlyOneEngine() {
         QTemporaryDir dir;
         InstanceLock first(dir.path());

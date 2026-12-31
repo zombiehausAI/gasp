@@ -20,6 +20,8 @@ add_library(gaspcore STATIC
     daemon/automation.cpp
     daemon/ingest.cpp
     daemon/relays.cpp
+    daemon/plugins.cpp
+    daemon/voicefx.cpp
     daemon/audio_source.cpp
     daemon/broadcast_hub.cpp
     daemon/control_server.cpp
@@ -55,6 +57,8 @@ foreach(f ${WEB_FILES})
     set_source_files_properties("${f}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
 endforeach()
 qt_add_resources(gaspcore web PREFIX /web FILES ${WEB_FILES})
+set_source_files_properties(daemon/gasp.py PROPERTIES QT_RESOURCE_ALIAS gasp.py)
+qt_add_resources(gaspcore sdk PREFIX /sdk FILES daemon/gasp.py)
 
 add_executable(gaspd daemon/main.cpp)
 target_link_libraries(gaspd PRIVATE gaspcore)
@@ -84,7 +88,8 @@ if(Qt6Quick_FOUND)
                   ui/qml/SoundCard.qml ui/qml/PlainText.qml ui/qml/ChatCard.qml ui/qml/RequestsCard.qml
                   ui/qml/MediaCard.qml
                   ui/qml/AuditionStrip.qml ui/qml/ProfileMenu.qml ui/qml/RemotesDialog.qml ui/qml/PollCard.qml ui/qml/BrandingCard.qml ui/qml/ColumnsMenu.qml
-                  ui/qml/ListenersCard.qml ui/qml/WatchdogCard.qml ui/qml/SchedulerCard.qml ui/qml/RelayCard.qml)
+                  ui/qml/ListenersCard.qml ui/qml/WatchdogCard.qml ui/qml/SchedulerCard.qml ui/qml/RelayCard.qml
+                  ui/qml/VoiceCard.qml ui/qml/PluginsCard.qml)
     target_include_directories(gaspui PUBLIC ui)
     target_link_libraries(gaspui PUBLIC Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 

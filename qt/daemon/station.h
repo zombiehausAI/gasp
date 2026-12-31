@@ -55,6 +55,10 @@ public:
     void setOutside(const std::optional<Track> &track, qint64 positionMs = 0, bool playing = false);
     // A listener feature (EnableChat and the like); on unless switched off.
     bool enabled(const char *key) const { return config_.value(key).toBool(true); }
+    // What the source itself says is playing, before any relay's or plugin's title.
+    std::optional<OnAir> sourceTrack() const;
+    // A plugin's title, shown until the source moves to another song. An empty title withdraws it.
+    void setPluginTitle(const QString &title, const QString &artist, const QString &album);
     // Applies new settings, restarting the encoder or the capture only if they are affected.
     void configure(const QJsonObject &config);
     void retune(const QJsonObject &targets); // the available apps and devices changed
@@ -108,6 +112,8 @@ private:
     QString dj_;
     QHash<QString, QByteArray> guests_;
     std::optional<OnAir> guestTitle_;
+    std::optional<Track> pluginTitle_;
+    QString pluginFor_; // the source's song that title replaces
     bool handingOff_ = false;
     double handed_ = 0; // 0 the programme is ours, 1 it is the guests'
     QString problem_;

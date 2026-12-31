@@ -210,6 +210,20 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
             }
         }
         ok(relays_->describe());
+    } else if (path == "/v1/plugins" && plugins_) {
+        if (post) {
+            const QJsonObject body = QJsonDocument::fromJson(request.body).object();
+            QString reason;
+            if (body.contains("enable")) {
+                if (!plugins_->enable(body.value("enable").toString(), body.value("on").toBool(), &reason)) {
+                    error(400, reason);
+                    return;
+                }
+            } else {
+                plugins_->load();
+            }
+        }
+        ok(plugins_->describe());
     } else if ((path == "/v1/watchdog" || path == "/v1/schedule") && automation_) {
         automationRoutes(socket, request);
     } else if (path == "/v1/themes" && get) {

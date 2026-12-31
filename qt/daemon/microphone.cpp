@@ -13,7 +13,9 @@ constexpr int kHoldMs = 2000;
 }
 
 Microphone::Microphone(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent)
-    : QObject(parent), profile_(profile), targets_(targets), factory_(std::move(factory)) {
+    : QObject(parent), profile_(profile), targets_(targets), factory_(std::move(factory)),
+      voice_(profile.dataDir() + "/voice_effects") {
+    voice_.select(profile_.text("SelectedVoiceEffect", "normal"));
     const QJsonObject eq = profile_.value("DjEq").toObject();
     gain_ = std::pow(10.0, std::clamp(eq.value("MicGainDb").toDouble(0), -12.0, 12.0) / 20);
     lowCut_ = eq.value("MicLowCut").toBool(true);
@@ -40,6 +42,8 @@ QJsonObject Microphone::status() const {
             {"device", profile_.text("SelectedMicrophoneId", "")},
             {"gain", std::clamp(eq.value("MicGainDb").toDouble(0), -12.0, 12.0)},
             {"lowCut", lowCut_},
+            {"effect", voice_.selected()},
+            {"effects", voice_.available()},
             {"problem", problem_}};
 }
 
@@ -87,6 +91,8 @@ bool Microphone::configure(const QJsonObject &changes, QString *error) {
             eq.insert("MicGainDb", value);
         else if (it.key() == "lowCut" && value.isBool())
             eq.insert("MicLowCut", value);
+        else if (it.key() == "effect" && value.isString() && value.toString().size() <= 100)
+            settings.insert("SelectedVoiceEffect", value);
         else {
             *error = QStringLiteral("invalid microphone setting: ") + it.key();
             return false;
@@ -98,6 +104,8 @@ bool Microphone::configure(const QJsonObject &changes, QString *error) {
         return false;
     gain_ = std::pow(10.0, eq.value("MicGainDb").toDouble(0) / 20);
     lowCut_ = eq.value("MicLowCut").toBool(true);
+    if (changes.contains("effect"))
+        voice_.select(changes.value("effect").toString());
     if (changes.contains("mode")) { // choosing push-to-mute means "live until I mute", as in 1.x
         held_ = latched_ = muted_ = false;
         hold_.stop();
@@ -158,6 +166,7 @@ void Microphone::take(const QByteArray &frames) {
     // Second-order Butterworth high-pass at 80 Hz, against rumble and plosives.
     const double w = 2 * M_PI * 80 / kSampleRate, alpha = std::sin(w) / std::sqrt(2.0), c = std::cos(w);
     const double a0 = 1 + alpha, b0 = (1 + c) / 2 / a0, b1 = -(1 + c) / a0, a1 = -2 * c / a0, a2 = (1 - alpha) / a0;
+    voice_.process(out);
     int peak = 0;
     for (qsizetype i = 0; i < out.size() / 2; ++i) {
         double value = samples[i];

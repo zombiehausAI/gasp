@@ -57,11 +57,42 @@ QString Station::text(const char *key, const QString &fallback) const {
     return value.isEmpty() ? fallback : value;
 }
 
+namespace {
+QString songKey(const std::optional<Station::OnAir> &song) {
+    return song ? song->track.artist + '\n' + song->track.title : QString();
+}
+} // namespace
+
 std::optional<Station::OnAir> Station::onAir() const {
     if (!live())
         return std::nullopt;
     if (guestTitle_)
         return guestTitle_;
+    std::optional<OnAir> song = sourceTrack();
+    if (pluginTitle_ && songKey(song) == pluginFor_) {
+        OnAir out = song.value_or(OnAir{{}, 0, true});
+        out.track.title = pluginTitle_->title;
+        out.track.artist = pluginTitle_->artist;
+        out.track.album = pluginTitle_->album;
+        return out;
+    }
+    return song;
+}
+
+void Station::setPluginTitle(const QString &title, const QString &artist, const QString &album) {
+    if (title.isEmpty() && !pluginTitle_)
+        return;
+    if (title.isEmpty())
+        pluginTitle_.reset();
+    else if (live())
+        pluginTitle_ = Track{{}, {}, title, artist, album, 0};
+    pluginFor_ = songKey(sourceTrack());
+    emit outsideChanged();
+}
+
+std::optional<Station::OnAir> Station::sourceTrack() const {
+    if (!live())
+        return std::nullopt;
     if (sourceType() == SourceType::Player) {
         const Track *track = player_.current();
         if (!track || player_.state() == Player::Stopped)
@@ -160,6 +191,7 @@ void Station::stop() {
     hub_.setLive(false);
     guests_.clear();
     guestTitle_.reset();
+    pluginTitle_.reset();
     handingOff_ = false;
     setOutside(std::nullopt);
     emit changed();

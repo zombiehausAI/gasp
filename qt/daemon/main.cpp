@@ -240,6 +240,8 @@ int main(int argc, char **argv) {
         control.setAutomation(&automation);
         gasp::Relays relays(stations, profile);
         control.setRelays(&relays);
+        gasp::Plugins plugins(stations, profile);
+        control.setPlugins(&plugins);
         if (!server.listen(bind, static_cast<quint16>(port))) {
             std::fprintf(stderr, "gaspd: cannot listen on port %u\n", port);
             return 1;
@@ -270,6 +272,7 @@ int main(int argc, char **argv) {
         if (wasLive.value_or(!cli.isSet("off-air")
                              && !QFile::exists(QFileInfo(cli.value("control-socket")).path() + "/off-air")))
             stations.startAll();
+        plugins.load();
 
         QObject::connect(&control, &gasp::ControlServer::profileSwitched, &app, [] { QCoreApplication::exit(kRebuild); });
 

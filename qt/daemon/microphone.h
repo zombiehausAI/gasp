@@ -3,6 +3,7 @@
 #include "capture.h"
 #include "output.h"
 #include "store.h"
+#include "voicefx.h"
 
 #include <QJsonObject>
 #include <QTimer>
@@ -23,7 +24,7 @@ public:
     void down(); // held talk (or held mute); expires unless repeated, so a lost client cannot leave it on
     void up();
     void tap(); // releases, then toggles the latch or the mute
-    bool configure(const QJsonObject &changes, QString *error); // mode, monitor, device, gain, lowCut
+    bool configure(const QJsonObject &changes, QString *error); // mode, monitor, device, gain, lowCut, effect
     Output &monitor() { return monitor_; }
 signals:
     void pcm(const QByteArray &frames);
@@ -47,6 +48,7 @@ private:
     double level_ = 0;
     double filter_[2][4] = {}; // per channel: x1, x2, y1, y2
     QString problem_;
+    VoiceFx voice_;
 };
 
 } // namespace gasp

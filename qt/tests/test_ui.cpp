@@ -112,6 +112,8 @@ private slots:
         control.setAutomation(&automation);
         Relays relays(stations, profile);
         control.setRelays(&relays);
+        Plugins plugins(stations, profile);
+        control.setPlugins(&plugins);
         QVERIFY(control.listenLocal(dir.filePath("run/control.sock")));
 
         QStringList warnings;
@@ -349,6 +351,13 @@ private slots:
         find(window->contentItem(), "relayUrl")->setProperty("text", "http://127.0.0.1:9/stream");
         activate("addRelay");
         QTRY_COMPARE(relays.describe().value("relays").toArray().size(), 1);
+
+        // Voice effects and plugins.
+        for (const char *card : {"card-voice-fx", "card-plugins"})
+            QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, card)));
+        QTRY_VERIFY(find(window->contentItem(), "line"));
+        QTRY_VERIFY(find(window->contentItem(), "reloadPlugins"));
+        QTRY_COMPARE(find(window->contentItem(), "voice")->property("count").toInt(), 7);
 
         // The watchdog, scheduler and listener cards.
         for (const char *card : {"card-silence-recovery", "card-event-scheduler", "card-listener-inspector"})
