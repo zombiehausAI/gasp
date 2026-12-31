@@ -17,6 +17,8 @@ class StationManager : public QObject {
 public:
     static constexpr int kMaxStations = 256; // each live one costs under 1% of a core and about 16 MB
     StationManager(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent = nullptr);
+    // The applications playing into a captured device (a sink, its monitor or a source).
+    QStringList appsFeeding(const QString &device) const;
 
     Microphone &microphone() { return microphone_; }
     Sound &sound() { return sound_; }

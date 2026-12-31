@@ -946,6 +946,83 @@ private slots:
         QCOMPARE(Mpris::choose(players, "obs", {}, {}), -1);
     }
 
+    void knowsWhichApplicationsFeedADevice() {
+        const QJsonObject targets = AudioTargets::parse(R"([
+          {"id":1,"info":{"props":{"media.class":"Audio/Sink","node.name":"gasp_sink"}}},
+          {"id":2,"info":{"props":{"media.class":"Audio/Sink","node.name":"speakers"}}},
+          {"id":3,"info":{"props":{"media.class":"Stream/Output/Audio","node.name":"n","application.name":"Fake",
+                                   "application.process.binary":"fake-bin"}}},
+          {"id":4,"info":{"props":{"media.class":"Stream/Output/Audio","node.name":"b","application.name":"Brave"}}},
+          {"id":5,"info":{"props":{"media.class":"Audio/Filter","node.name":"effects"}}},
+          {"id":6,"type":"PipeWire:Interface:Link","info":{"output-node-id":3,"input-node-id":5}},
+          {"id":7,"type":"PipeWire:Interface:Link","info":{"output-node-id":5,"input-node-id":1}},
+          {"id":8,"type":"PipeWire:Interface:Link","info":{"output-node-id":4,"input-node-id":2}}])");
+        QCOMPARE(targets.value("feeds").toObject().value("gasp_sink").toArray(), QJsonArray({"Fake", "fake-bin"}));
+        QCOMPARE(targets.value("feeds").toObject().value("speakers").toArray(), QJsonArray({"Brave"}));
+    }
+
+    void aCapturedDeviceAnnouncesOnlyWhatPlaysIntoIt() {
+        QProcess daemon;
+        daemon.start("dbus-daemon", {"--session", "--nofork", "--print-address"});
+        if (!daemon.waitForStarted() || !daemon.waitForReadyRead(5000))
+            QSKIP("dbus-daemon is not available");
+        const QString address = QString::fromLatin1(daemon.readLine()).trimmed();
+        {
+            QDBusConnection theirs = QDBusConnection::connectToBus(address, "player");
+            QDBusConnection ours = QDBusConnection::connectToBus(address, "gasp");
+            FakePlayer player;
+            QVERIFY(theirs.registerVirtualObject("/org/mpris/MediaPlayer2", &player));
+            QVERIFY(theirs.registerService("org.mpris.MediaPlayer2.fake"));
+
+            Fixture f;
+            QString error;
+            QVERIFY2(f.stations.update(f.station.id(), {{"SourceType", 2}, {"CaptureDeviceId", "gasp_sink"}}, &error),
+                     qPrintable(error));
+            QVERIFY(f.station.start(&error));
+            const auto feeding = [](const char *app) {
+                return QJsonObject{{"sinks", QJsonArray{QJsonObject{{"id", "gasp_sink"}, {"name", "Gasp"}}}},
+                                   {"feeds", QJsonObject{{"gasp_sink", QJsonArray{app}}}}};
+            };
+            Mpris mpris(f.stations, ours);
+            f.targets.set(feeding("Brave")); // something else is in the sink
+            mpris.poll();
+            QTest::qWait(300);
+            QVERIFY(!f.station.onAir());
+            f.targets.set(feeding("Fake"));
+            mpris.poll();
+            QTRY_COMPARE(f.station.onAir().value_or(Station::OnAir{}).track.title, "Outside Song");
+        }
+        QDBusConnection::disconnectFromBus("player");
+        QDBusConnection::disconnectFromBus("gasp");
+        daemon.kill();
+        daemon.waitForFinished();
+    }
+
+    void theListenerPageGetsTheOwnersBranding() {
+        Fixture f;
+        const quint16 port = f.server.port();
+        QDir().mkpath(f.dir.filePath("assets"));
+        const QByteArray png = QByteArray::fromHex("89504e470d0a1a0a") + "a banner";
+        QFile banner(f.dir.filePath("assets/mine.png"));
+        QVERIFY(banner.open(QIODevice::WriteOnly));
+        banner.write(png);
+        banner.close();
+        QString error;
+        QVERIFY2(f.profile.apply({{"HostName", "Robin"}, {"ShowTitle", "Late Show"}, {"GenreTag", "Jazz"}}, &error),
+                 qPrintable(error));
+        QVERIFY(f.profile.store({{"BannerUrl", "mine"}, {"LogoUrl", "/etc/passwd"}}, &error));
+        const QJsonObject brand = bodyOf(fetch(port, "/api/branding"));
+        QCOMPARE(brand.value("hostName").toString(), "Robin");
+        QCOMPARE(brand.value("showTitle").toString(), "Late Show");
+        QCOMPARE(brand.value("genreTag").toString(), "Jazz");
+        QCOMPARE(brand.value("hostDj").toObject().value("name").toString(), "Robin");
+        const QByteArray url = brand.value("bannerUrl").toString().toLatin1();
+        QVERIFY2(url.startsWith("/api/") && !url.contains(f.dir.path().toUtf8()), url.constData());
+        QVERIFY(fetch(port, url).endsWith(png));
+        // Only pictures leave, whatever the profile names.
+        QVERIFY(fetch(port, "/api/logo").startsWith("HTTP/1.1 404"));
+    }
+
     void nowPlayingComesFromTheSessionBus() {
         QProcess daemon;
         daemon.start("dbus-daemon", {"--session", "--nofork", "--print-address"});

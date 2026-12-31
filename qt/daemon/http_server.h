@@ -32,6 +32,8 @@ private:
     QJsonObject stats(Station &station) const;
     QJsonObject metadata(Station &station) const;
     QJsonObject branding(const Station &station) const;
+    QString brandingText(const Station &station, const char *key, const char *fallback) const;
+    QString brandingFile(const Station &station, const char *key) const;
     QJsonArray stationList(const Station *shown) const;
     QString stationName(const Station &station) const;
     QString pageTitle(const Station &station) const;

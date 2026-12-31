@@ -77,6 +77,7 @@ Mpris::Mpris(StationManager &stations, QDBusConnection bus, QObject *parent)
 bool Mpris::wanted(const Station &station) const {
     return station.live()
            && (station.sourceType() == SourceType::SystemMix
+               || (station.sourceType() == SourceType::Device && !station.text("CaptureDeviceId").isEmpty())
                || (station.sourceType() == SourceType::App && !station.text("TargetProcessName").isEmpty()));
 }
 
@@ -162,7 +163,15 @@ void Mpris::apply(const QList<Player> &players) {
             continue;
         }
         const QString app = station->sourceType() == SourceType::App ? station->text("TargetProcessName") : QString();
-        const int at = choose(players, app, own, chosen_.value(id));
+        QList<Player> heard = players;
+        if (station->sourceType() == SourceType::Device) {
+            const QStringList feeding = stations_.appsFeeding(station->text("CaptureDeviceId"));
+            heard.removeIf([&](const Player &player) {
+                return std::none_of(feeding.begin(), feeding.end(),
+                                    [&](const QString &name) { return belongsTo(player.bus, name); });
+            });
+        }
+        const int at = choose(heard, app, own, chosen_.value(id));
         if (at < 0) {
             if (++missed_[id] >= kMissesBeforeClear) {
                 chosen_.remove(id);
@@ -171,7 +180,7 @@ void Mpris::apply(const QList<Player> &players) {
             continue;
         }
         missed_[id] = 0;
-        const Player &player = players[at];
+        const Player &player = heard[at];
         chosen_[id] = player.bus;
         station->setOutside(Track{{}, {}, player.title, player.artist, player.album, player.durationMs},
                             player.positionMs, player.status == "Playing", art(player.artUrl));

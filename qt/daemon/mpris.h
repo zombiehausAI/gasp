@@ -11,8 +11,9 @@
 namespace gasp {
 
 // Now-playing information from other applications (MPRIS2 on the session bus), for stations that
-// capture one application or the whole system. A station capturing an application is only ever
-// told about that application, so that nothing else on the desktop reaches listeners.
+// capture one application, a device or the whole system. A station is only ever told about the
+// application it captures, or those playing into its device, so that nothing else on the desktop
+// reaches listeners.
 class Mpris : public QObject {
     Q_OBJECT
 public:

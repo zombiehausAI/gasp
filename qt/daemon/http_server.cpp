@@ -6,6 +6,8 @@
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -156,6 +158,15 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
             reply(socket, request, 404, "text/plain", "No cover art");
         else
             reply(socket, request, 200, art.type, art.data, "Cache-Control: no-store\r\n");
+    } else if (path == "/api/banner" || path == "/api/logo") {
+        QFile file(brandingFile(*station, path == "/api/banner" ? "BannerUrl" : "LogoUrl"));
+        Art art;
+        if (!file.fileName().isEmpty() && file.size() <= kMaxArtBytes && file.open(QIODevice::ReadOnly))
+            art = imageArt(file.readAll()); // pictures only, whatever the profile names
+        if (art.type.isEmpty())
+            reply(socket, request, 404, "text/plain", "No picture");
+        else
+            reply(socket, request, 200, art.type, art.data, "Cache-Control: no-cache\r\n");
     } else if (path == "/api/metadata") {
         QJsonObject meta = metadata(*station);
         meta.remove("type");
@@ -441,17 +452,62 @@ QJsonObject HttpServer::metadata(Station &station) const {
             {"hasArt", false}, {"albumArtUrl", ""}, {"duration", 0}, {"position", 0}, {"isPlaying", station.live()}};
 }
 
+QString HttpServer::brandingText(const Station &station, const char *key, const char *fallback) const {
+    const QString shared = profile_.text(QLatin1String(key), QLatin1String(fallback));
+    return station.primary() ? shared : station.text(key, shared);
+}
+
+// The banner or logo the profile names: a file in assets/ (the extension may be left off) or a full path.
+QString HttpServer::brandingFile(const Station &station, const char *key) const {
+    QString name = brandingText(station, key, "").trimmed();
+    if (name.isEmpty() || name.startsWith("data:") || name.contains("://"))
+        return {};
+    if (!QDir::isAbsolutePath(name)) {
+        if (name.startsWith("assets/"))
+            name = name.mid(7);
+        name = profile_.dataDir() + "/assets/" + name;
+    }
+    for (const char *extension : {"", ".jpg", ".jpeg", ".png", ".webp"}) {
+        if (QFileInfo(name + extension).isFile())
+            return name + extension;
+    }
+    return {};
+}
+
 QJsonObject HttpServer::branding(const Station &station) const {
-    const auto setting = [&](const char *key, const char *fallback) {
-        const QString shared = profile_.text(QLatin1String(key), QLatin1String(fallback));
-        return station.primary() ? shared : station.text(key, shared);
+    const auto setting = [&](const char *key, const char *fallback) { return brandingText(station, key, fallback); };
+    // A web address is passed on; a file is served from here, so that its path is not.
+    const auto image = [&](const char *key, const char *route) {
+        const QString value = setting(key, "").trimmed();
+        if (value.startsWith("http://") || value.startsWith("https://"))
+            return value;
+        const QString file = brandingFile(station, key);
+        return file.isEmpty() ? QString()
+                              : "/api/" + station.id() + '/' + route + "?v="
+                                    + QString::number(QFileInfo(file).lastModified().toMSecsSinceEpoch());
     };
+    const QString banner = image("BannerUrl", "banner");
+    const QString logo = image("LogoUrl", "logo");
+    QJsonArray links;
+    for (const auto &value : profile_.value("CustomNavLinks").toArray()) {
+        const QString url = value.toObject().value("Url").toString();
+        if (url.startsWith('#') || url.startsWith("http://") || url.startsWith("https://"))
+            links.append(QJsonObject{{"label", value.toObject().value("Label").toString()}, {"url", url}});
+    }
+    const QString host = setting("HostName", "Gasp DJ");
     return {{"type", "branding"}, {"stationName", stationName(station)}, {"pageTitle", pageTitle(station)},
+            {"showTitle", setting("ShowTitle", "Live Broadcast")}, {"hostName", host},
+            {"genreTag", setting("GenreTag", "Variety")}, {"tagline", setting("StationTagline", "Live Audio Stream")},
             {"accentColor", setting("AccentColor", "#ef4444")}, {"theme", setting("WebTheme", "dark")},
             {"customThemeVariables", customVariables(theme(profile_.dataDir(), setting("WebTheme", "dark")))},
             {"enableDynamicBackdrop", profile_.value("EnableDynamicBackdrop").toBool(false)},
-            {"bannerUrl", "banner.jpg"}, {"logoUrl", ""}, {"enableSongRequests", station.enabled("EnableSongRequests")},
-            {"streamUrl", "/" + station.mount()}, {"defaultVisualizerMode", "bars"}};
+            {"broadcasterBio", setting("BroadcasterBio", "")}, {"socialDiscord", setting("SocialDiscord", "")},
+            {"socialTwitch", setting("SocialTwitch", "")}, {"socialTwitter", setting("SocialTwitter", "")},
+            {"scheduleDescription", setting("ScheduleDescription", "")}, {"customNavLinks", links},
+            {"bannerUrl", banner.isEmpty() ? QStringLiteral("banner.jpg") : banner}, {"logoUrl", logo},
+            {"isPartyHub", false}, {"hostDj", QJsonObject{{"name", host}, {"avatarUrl", logo}}},
+            {"enableSongRequests", station.enabled("EnableSongRequests")},
+            {"streamUrl", "/" + station.mount()}, {"defaultVisualizerMode", setting("DefaultVisualizerMode", "bars")}};
 }
 
 // The primary station and those marked for the main page, plus the one being looked at.

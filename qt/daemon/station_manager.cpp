@@ -67,6 +67,14 @@ const char *const kMirrored[] = {"StationName", "PageTitle", "HostName", "GenreT
 
 } // namespace
 
+QStringList StationManager::appsFeeding(const QString &device) const {
+    const QString node = device.endsWith(".monitor") ? device.chopped(8) : device;
+    QStringList out;
+    for (const auto &name : targets_.current().value("feeds").toObject().value(node).toArray())
+        out << name.toString();
+    return out;
+}
+
 StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent)
     : QObject(parent), profile_(profile), targets_(targets), factory_(std::move(factory)),
       microphone_(profile, targets, factory_), sound_(profile), soundboard_(profile),

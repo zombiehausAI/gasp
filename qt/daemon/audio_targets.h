@@ -8,6 +8,7 @@ namespace gasp {
 
 // What can be captured: {"sinks": [...], "sources": [...], "apps": [...]}, each entry
 // {"id", "name"}; apps also carry "serial", which changes every time the app restarts.
+// "feeds" names the applications heard on each device: {node.name: [names and binaries]}.
 class AudioTargets : public QObject {
     Q_OBJECT
 public:
