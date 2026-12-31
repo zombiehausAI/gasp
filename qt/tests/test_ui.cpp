@@ -203,6 +203,35 @@ private slots:
         QVERIFY(stations.soundboard().add("chime", dir.filePath("music/Alpha - First.wav"), &error));
         QTRY_VERIFY(find(window->contentItem(), "custom-0"));
 
+        // Listeners show up in the chat, request and media cards; the host answers from them.
+        Social &social = stations.social();
+        const QString id = station.id();
+        social.postChat(id, true, "a", {{"sender", "Sam"}, {"text", "<img src=x> hi :)"}});
+        social.postRequest(id, true, "a", {{"query", "Alpha - First"}, {"dedication", "Kim"}});
+        social.react(id, "a", {{"type", "heart"}});
+        QTRY_COMPARE(client->chat().value("messages").toList().size(), 1);
+        QTRY_COMPARE(client->requests().value("items").toList().size(), 1);
+        QTRY_COMPARE(client->history().value("reactions").toMap().value("heart").toInt(), 1);
+        QTRY_COMPARE(find(window->contentItem(), "chatMessages")->property("count").toInt(), 1);
+        QQuickItem *input = find(window->contentItem(), "chatInput");
+        QVERIFY(input);
+        input->setProperty("text", "welcome");
+        QVERIFY(QMetaObject::invokeMethod(input, "accepted"));
+        QTRY_COMPARE(social.messages(id).size(), 2);
+        QTRY_COMPARE(input->property("text").toString(), QString());
+        QQuickItem *toggle = find(window->contentItem(), "historyToggle");
+        QVERIFY(toggle);
+        toggle->setProperty("checked", true); // draws the history rows
+        activate("chatEnabled");
+        QTRY_VERIFY(!station.enabled("EnableChat"));
+        QTRY_VERIFY(!client->chat().value("enabled").toBool());
+        if (!shot.isEmpty()) {
+            window->resize(1400, 2400);
+            board->setProperty("contentY", 0);
+            QTest::qWait(1200);
+            window->grabWindow().save(shot + ".chat.png");
+        }
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 };

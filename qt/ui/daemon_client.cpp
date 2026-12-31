@@ -185,6 +185,15 @@ void DaemonClient::take(const QString &kind, const QByteArray &json) {
     } else if (kind == "soundboard") {
         soundboard_ = object.toVariantMap();
         emit soundboardChanged();
+    } else if (kind == "chat") {
+        chat_ = object.toVariantMap();
+        emit chatChanged();
+    } else if (kind == "requests") {
+        requests_ = object.toVariantMap();
+        emit requestsChanged();
+    } else if (kind == "history") {
+        history_ = object.toVariantMap();
+        emit historyChanged();
     } else if (kind == "eq") {
         eq_ = object.toVariantMap();
         emit eqChanged();

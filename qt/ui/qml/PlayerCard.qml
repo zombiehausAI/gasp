@@ -35,7 +35,7 @@ Column {
         onClicked: root.client.updateStation(root.station.id, { SourceType: 1 })
     }
 
-    Text {
+    PlainText {
         width: parent.width
         elide: Text.ElideRight
         text: root.now.title || "Nothing playing"
@@ -43,7 +43,7 @@ Column {
         font.pixelSize: 14
         font.weight: Font.DemiBold
     }
-    Text { width: parent.width; elide: Text.ElideRight; text: root.now.artist || " "; color: Theme.muted; font.pixelSize: 12 }
+    PlainText { width: parent.width; elide: Text.ElideRight; text: root.now.artist || " "; color: Theme.muted; font.pixelSize: 12 }
 
     Slider {
         id: seek
@@ -231,8 +231,8 @@ Column {
                 x: 6
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - 84
-                Text { width: parent.width; elide: Text.ElideRight; text: entry.model.title; color: entry.current ? Theme.onAir : Theme.text; font.pixelSize: 12 }
-                Text { width: parent.width; elide: Text.ElideRight; text: entry.model.artist; color: Theme.dim; font.pixelSize: 11 }
+                PlainText { width: parent.width; elide: Text.ElideRight; text: entry.model.title; color: entry.current ? Theme.onAir : Theme.text; font.pixelSize: 12 }
+                PlainText { width: parent.width; elide: Text.ElideRight; text: entry.model.artist; color: Theme.dim; font.pixelSize: 11 }
             }
             Text {
                 visible: !over.hovered

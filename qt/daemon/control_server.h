@@ -24,6 +24,9 @@ private:
     void handle(QIODevice *socket, const http::Request &request, bool trusted);
     void events(QIODevice *socket);
     void station(QIODevice *socket, const http::Request &request);
+    void listenerRoutes(QIODevice *socket, const http::Request &request);
+    // Chat, requests or history of one station, with whether the feature is on.
+    QJsonObject listenerState(const Station &station, Social::Kind kind) const;
     void libraryRoutes(QIODevice *socket, const http::Request &request);
     void playlistRoutes(QIODevice *socket, const http::Request &request);
     QJsonObject playlistNames() const;

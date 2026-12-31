@@ -55,6 +55,28 @@ struct Fixture {
     }
 };
 
+// A listener's POST; `from` is the address a local proxy reports.
+QByteArray post(quint16 port, const QByteArray &target, const QByteArray &body, const QByteArray &from = {},
+                const QByteArray &type = "application/json") {
+    QTcpSocket socket;
+    socket.connectToHost(QHostAddress::LocalHost, port);
+    if (!socket.waitForConnected(2000))
+        return {};
+    socket.write("POST " + target + " HTTP/1.1\r\nHost: localhost\r\nContent-Type: " + type + "\r\nContent-Length: "
+                 + QByteArray::number(body.size()) + (from.isEmpty() ? QByteArray() : "\r\nX-Forwarded-For: " + from)
+                 + "\r\n\r\n" + body);
+    QByteArray data;
+    (void)QTest::qWaitFor([&] {
+        data += socket.readAll();
+        return socket.state() == QAbstractSocket::UnconnectedState;
+    }, 5000);
+    return data + socket.readAll();
+}
+
+QJsonObject bodyOf(const QByteArray &reply) {
+    return QJsonDocument::fromJson(reply.mid(reply.indexOf("\r\n\r\n") + 4)).object();
+}
+
 bool makeTone(const QString &path, double seconds) {
     QDir().mkpath(QFileInfo(path).path());
     return QProcess::execute("ffmpeg", {"-v", "error", "-f", "lavfi", "-i",
@@ -487,6 +509,100 @@ private slots:
         QCOMPARE(clips[1][0].toByteArray().count('\0'), clips[1][0].toByteArray().size());
         QVERIFY(board.remove(0, &error));
         QVERIFY(!board.playCustom(0, &error));
+    }
+
+    void listenersChatWithinLimits() {
+        Fixture f;
+        const quint16 port = f.server.port();
+        Social &social = f.stations.social();
+        const QString id = f.station.id();
+
+        // Only JSON, only small, and nothing a browser can send across origins without asking.
+        QVERIFY(post(port, "/api/chat", "{\"text\":\"hi\"}", {}, "text/plain").startsWith("HTTP/1.1 415"));
+        QVERIFY(!post(port, "/api/chat", QByteArray(5000, ' ')).startsWith("HTTP/1.1 200"));
+        QVERIFY(!fetch(port, "/api/chat", -1, "OPTIONS").contains("Content-Type, "));
+        QVERIFY(post(port, "/api/chat/clear", "{}").startsWith("HTTP/1.1 405"));
+
+        QByteArray reply = post(port, "/api/chat", "{\"sender\":\"Sam\\u202e\\n\",\"text\":\"  hello :)\\u0007 \"}", "10.0.0.1");
+        QVERIFY(reply.startsWith("HTTP/1.1 200"));
+        const QJsonObject message = bodyOf(reply).value("message").toObject();
+        QCOMPARE(message.value("sender").toString(), "Sam");
+        QCOMPARE(message.value("text").toString(), QString::fromUtf8("hello 😊"));
+        QVERIFY(!message.contains("userId"));
+        // Another machine cannot take that name, nor the host's.
+        QVERIFY(post(port, "/api/chat", "{\"sender\":\"sam\",\"text\":\"me\"}", "10.0.0.2").startsWith("HTTP/1.1 400"));
+        QVERIFY(post(port, "/api/chat", "{\"sender\":\"gasp dj\",\"text\":\"me\"}", "10.0.0.2").startsWith("HTTP/1.1 400"));
+        QVERIFY(!fetch(port, "/api/chat").contains("userId"));
+
+        // A flood from one address is cut off; another address is unaffected.
+        int accepted = 0;
+        for (int i = 0; i < 12; ++i)
+            accepted += post(port, "/api/chat", "{\"sender\":\"Flood\",\"text\":\"x\"}", "10.0.0.3").startsWith("HTTP/1.1 200");
+        QVERIFY(accepted >= 5 && accepted < 8);
+        QVERIFY(post(port, "/api/chat", "{\"sender\":\"Kim\",\"text\":\"y\"}", "10.0.0.4").startsWith("HTTP/1.1 200"));
+
+        // A ban removes what was said and keeps the address out, and is saved.
+        QString error;
+        const QString first = social.messages(id).first().toObject().value("id").toString();
+        QVERIFY2(social.chatAction(id, {{"ban", first}}, &error), qPrintable(error));
+        QVERIFY(!fetch(port, "/api/chat").contains("hello"));
+        QVERIFY(post(port, "/api/chat", "{\"sender\":\"Other\",\"text\":\"z\"}", "10.0.0.1").startsWith("HTTP/1.1 403"));
+        const QJsonArray bans = f.profile.value("BannedUsers").toArray();
+        QCOMPARE(bans.size(), 1);
+        QVERIFY(social.chatAction(id, {{"unban", bans.first().toObject().value("UserId")}}, &error));
+        QVERIFY(post(port, "/api/chat", "{\"sender\":\"Sam\",\"text\":\"back\"}", "10.0.0.1").startsWith("HTTP/1.1 200"));
+
+        QVERIFY(social.chatAction(id, {{"block", "rude"}}, &error));
+        QVERIFY(post(port, "/api/chat", "{\"sender\":\"RudeBoy\",\"text\":\"z\"}", "10.0.0.5").startsWith("HTTP/1.1 400"));
+        QVERIFY(social.chatAction(id, {{"send", "welcome"}}, &error));
+        QVERIFY(social.messages(id).last().toObject().value("isHost").toBool());
+        QVERIFY(f.stations.update(id, {{"EnableChat", false}}, &error));
+        QVERIFY(post(port, "/api/chat", "{\"sender\":\"Kim\",\"text\":\"y\"}", "10.0.0.4").startsWith("HTTP/1.1 403"));
+    }
+
+    void listenersRequestAndRateSongs() {
+        QTemporaryDir music;
+        QVERIFY(makeTone(music.filePath("A - one.wav"), 5));
+        Fixture f;
+        const quint16 port = f.server.port();
+        Social &social = f.stations.social();
+        const QString id = f.station.id();
+        QString error;
+
+        QVERIFY(post(port, "/api/requests", "{\"query\":\"\"}", "10.0.0.1").startsWith("HTTP/1.1 400"));
+        for (int i = 0; i < 3; ++i)
+            QVERIFY(post(port, "/api/requests", "{\"query\":\"a song\",\"dedication\":\"Jo\"}", "10.0.0.1").startsWith("HTTP/1.1 200"));
+        QVERIFY(post(port, "/api/requests", "{\"query\":\"more\"}", "10.0.0.1").startsWith("HTTP/1.1 429"));
+        QCOMPARE(social.requests(id).size(), 3);
+        const QString wanted = social.requests(id).at(0).toObject().value("id").toString();
+        QVERIFY(social.requestAction(id, {{"id", wanted}, {"action", "accept"}}, &error));
+        QVERIFY(social.requestAction(id, {{"id", wanted}, {"action", "down"}}, &error));
+        QCOMPARE(social.requests(id).at(1).toObject().value("status").toString(), "Accepted");
+        QVERIFY(social.requestAction(id, {{"action", "clear"}}, &error));
+        QCOMPARE(social.requests(id).size(), 0);
+
+        // A song going on air is listed once, and can be rated.
+        QVERIFY(f.stations.update(id, {{"SourceType", 1}}, &error));
+        QVERIFY(f.station.start(&error));
+        f.station.player().enqueue({readTags(music.filePath("A - one.wav"))});
+        QCOMPARE(social.history(id, 10).size(), 1);
+        f.station.player().pause();
+        f.station.player().play();
+        QCOMPARE(social.history(id, 10).size(), 1);
+
+        QByteArray reply = post(port, "/api/reactions", "{\"type\":\"heart\"}", "10.0.0.1");
+        QCOMPARE(bodyOf(reply).value("counts").toObject().value("heart").toInt(), 1);
+        post(port, "/api/reactions", "{\"type\":\"heart\"}", "10.0.0.2");
+        reply = post(port, "/api/reactions", "{\"type\":\"thumbs_up\"}", "10.0.0.1"); // replaces the heart
+        QCOMPARE(bodyOf(reply).value("counts").toObject().value("heart").toInt(), 1);
+        QCOMPARE(bodyOf(reply).value("counts").toObject().value("thumbsUp").toInt(), 1);
+        reply = post(port, "/api/reactions", "{\"type\":\"thumbs_up\"}", "10.0.0.1"); // takes it back
+        QVERIFY(bodyOf(reply).value("userReaction").isNull());
+        QCOMPARE(social.history(id, 10).at(0).toObject().value("heart").toInt(), 1);
+        QVERIFY(post(port, "/api/reactions", "{\"type\":\"boo\"}", "10.0.0.3").startsWith("HTTP/1.1 400"));
+        QVERIFY(fetch(port, "/api/history").contains("\"title\":\"one\""));
+        QVERIFY(f.stations.update(id, {{"EnableSongHistory", false}}, &error));
+        QVERIFY(!fetch(port, "/api/history").contains("\"title\""));
     }
 
     void onlyOneEngine() {

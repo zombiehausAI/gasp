@@ -1,6 +1,6 @@
 [Unit]
 Description=gasp Headless Broadcast Daemon (gaspd)
-After=network-online.target pipewire-pulse.service pulseaudio.service
+After=network-online.target pipewire.service pipewire-pulse.service
 Wants=network-online.target
 
 [Service]

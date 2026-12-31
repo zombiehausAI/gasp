@@ -1,6 +1,7 @@
 #pragma once
 #include "audio_targets.h"
 #include "microphone.h"
+#include "social.h"
 #include "soundboard.h"
 #include "station.h"
 #include "store.h"
@@ -20,6 +21,7 @@ public:
     Microphone &microphone() { return microphone_; }
     Sound &sound() { return sound_; }
     Soundboard &soundboard() { return soundboard_; }
+    Social &social() { return social_; }
     const QList<Station *> &all() const { return stations_; }
     Station *primary() const;
     Station *active() const;
@@ -40,6 +42,7 @@ signals:
     void added(gasp::Station *station);
 private:
     Station *create(const QJsonObject &config);
+    void announce(const Station &station, const QJsonObject &changes);
     void routeMicrophone(); // to the selected station only
     bool save(const QList<QJsonObject> &configs, const QString &activeId, QString *error);
     QList<QJsonObject> configs() const;
@@ -49,6 +52,7 @@ private:
     Microphone microphone_;
     Sound sound_;
     Soundboard soundboard_;
+    Social social_;
     QList<Station *> stations_;
     QString activeId_;
 };

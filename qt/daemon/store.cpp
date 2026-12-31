@@ -88,6 +88,8 @@ QJsonObject Profile::editable() const {
     for (const TextSetting &setting : kTextSettings)
         out.insert(setting.key, data_.value(setting.key).toString(setting.fallback));
     out.insert("Bitrate", number("Bitrate", 128));
+    for (const char *key : {"EnableChat", "EnableSongRequests", "EnableSongHistory"})
+        out.insert(key, data_.value(QLatin1String(key)).toBool(true));
     return out;
 }
 
@@ -95,7 +97,9 @@ bool Profile::apply(const QJsonObject &changes, QString *error) {
     QJsonObject next = data_;
     for (auto it = changes.begin(); it != changes.end(); ++it) {
         bool valid = false;
-        if (it.key() == "Bitrate") {
+        if (it.key() == "EnableChat" || it.key() == "EnableSongRequests" || it.key() == "EnableSongHistory") {
+            valid = it.value().isBool();
+        } else if (it.key() == "Bitrate") {
             const int bitrate = it.value().toInt(-1);
             valid = bitrate >= 32 && bitrate <= 320;
         } else {

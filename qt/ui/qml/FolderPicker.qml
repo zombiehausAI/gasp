@@ -57,7 +57,7 @@ Popup {
                 id: row
                 required property var modelData
                 width: ListView.view.width
-                contentItem: Text { text: (row.modelData.folder ? "📁 " : "🔊 ") + row.modelData.name; color: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
+                contentItem: PlainText { text: (row.modelData.folder ? "📁 " : "🔊 ") + row.modelData.name; color: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
                 background: Rectangle { radius: 6; color: row.hovered ? Theme.input : "transparent" }
                 onClicked: {
                     const full = (picker.path === "/" ? "" : picker.path) + "/" + row.modelData.name

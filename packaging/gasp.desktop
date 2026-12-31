@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=gasp
 Comment=Linux Broadcast Console & Streaming Station
-Exec=__EXEC_PATH__
+Exec=__EXEC_PATH__ run
 Icon=gasp
 Terminal=false
 Type=Application

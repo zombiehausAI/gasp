@@ -16,6 +16,7 @@ public:
     explicit Profile(QString dataDir);
     bool load(QString *error); // a missing file gives defaults; an unreadable one is an error
     QString name() const { return name_; }
+    QString dataDir() const { return dataDir_; }
     QString text(const QString &key, const QString &fallback) const;
     int number(const QString &key, int fallback) const;
     // Settings a client may change. Returns false, with nothing applied, if any entry is invalid.

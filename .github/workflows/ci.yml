@@ -21,7 +21,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg pulseaudio-utils shellcheck
       - name: Lint install script
-        run: shellcheck -S warning packaging/install.sh
+        run: shellcheck -S warning gasp.sh packaging/install.sh build-installer.sh
       - name: Build & test
         run: |
           chmod +x gasp.sh

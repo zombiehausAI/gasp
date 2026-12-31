@@ -39,17 +39,26 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET, PATCH `/v1/processor` | `enabled`, `preset`, `drive`, `target`, `ceiling`, `width` | Settings |
 | GET `/v1/soundboard` | | `{builtin, custom, volume}` |
 | POST `/v1/soundboard` | one of `{play: name}`, `{custom: index}`, `{add: {name, path}}`, `{remove: index}`, `{volume}` (0–150) | As above |
+| GET, POST `/v1/chat` | `station` (default: active) and one of `{send}`, `{delete: id}`, `{clear: true}`, `{ban: message id}`, `{unban: userId}`, `{block: word}`, `{unblock: word}` | `{station, enabled, messages, blacklist, bans}` |
+| GET, POST `/v1/requests` | `station`, `action` (`accept`, `decline`, `up`, `down`, `remove`, `clear`), `id` | `{station, enabled, items}` |
+| GET, POST `/v1/history` | `station` and one of `{remove: id}`, `{clear: true}`, `{resetReactions: true}` | `{station, enabled, items, reactions}` |
 | GET, PUT `/v1/layout` | `{columns, collapsed}` | Card layout, stored in the profile |
 | GET `/v1/profile` | | Editable settings, named as in the profile file |
 | PATCH `/v1/profile` | Any subset | Applied together or not at all |
-| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `soundboard`, `eq`, `processor`, `library`, `playlists` and `player` (active station, at most 5 a second) on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |
+| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `soundboard`, `eq`, `processor`, `chat`, `requests`, `history` (as the three routes above, for the active station), `library`, `playlists` and `player` (active station, at most 5 a second) on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |
 
 Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`
 (why a live station is silent or cannot start) and its `SourceType`, `TargetProcessName`,
-`CaptureDeviceId`, `AudioFormat` and `Bitrate`.
+`CaptureDeviceId`, `AudioFormat`, `Bitrate`, `EnableChat`, `EnableSongRequests` and
+`EnableSongHistory` (change them with PATCH on the station).
+
+## Listener port
+
+GET routes of 1.x for the player, plus `POST /api/chat`, `/api/requests` and `/api/reactions`
+(`/api/{station}/…` or `?station=`), with `Content-Type: application/json`, at most 4 KiB.
+Over the limit is 429. There are no clear or moderation routes here.
 
 ## To add
 
-Audio routing, chat, requests,
-history, reactions, polls, scheduler, AI DJ, relay, themes, assets and remote file browsing, plugins,
+Audio routing, polls, scheduler, AI DJ, relay, themes, assets and remote file browsing, plugins,
 profiles, updates. The operations each screen needs are listed in `docs/ui-inventory/`.

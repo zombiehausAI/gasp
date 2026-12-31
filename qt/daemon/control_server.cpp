@@ -167,6 +167,8 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
             ok(state());
     } else if (path.startsWith("/v1/stations/")) {
         this->station(socket, request);
+    } else if (path == "/v1/chat" || path == "/v1/requests" || path == "/v1/history") {
+        listenerRoutes(socket, request);
     } else if (path == "/v1/playlists") {
         playlistRoutes(socket, request);
     } else if (path.startsWith("/v1/library") || path == "/v1/fs") {
@@ -329,6 +331,45 @@ void ControlServer::station(QIODevice *socket, const http::Request &request) {
         ok(state());
 }
 
+QJsonObject ControlServer::listenerState(const Station &station, Social::Kind kind) const {
+    static const char *const kSwitches[] = {"EnableChat", "EnableSongRequests", "EnableSongHistory"};
+    QJsonObject out = stations_.social().manage(station.id(), kind);
+    out.insert("enabled", station.enabled(kSwitches[kind]));
+    return out;
+}
+
+// /v1/{chat|requests|history}, for the station named in "station" or else the selected one.
+void ControlServer::listenerRoutes(QIODevice *socket, const http::Request &request) {
+    const QString path = request.url.path();
+    const auto error = [&](int status, const QString &message) {
+        http::json(socket, request, QJsonDocument(QJsonObject{{"error", message}}), status);
+    };
+    const QJsonObject body = QJsonDocument::fromJson(request.body).object();
+    const QString id = request.method == "GET" ? QUrlQuery(request.url).queryItemValue("station")
+                                               : body.value("station").toString();
+    Station *station = id.isEmpty() ? stations_.active() : stations_.byId(id);
+    if (!station) {
+        error(404, "no such station");
+        return;
+    }
+    const Social::Kind kind = path == "/v1/chat" ? Social::Chat : path == "/v1/requests" ? Social::Requests : Social::History;
+    if (request.method == "POST") {
+        Social &social = stations_.social();
+        QString reason;
+        const bool done = kind == Social::Chat       ? social.chatAction(station->id(), body, &reason)
+                          : kind == Social::Requests ? social.requestAction(station->id(), body, &reason)
+                                                     : social.historyAction(station->id(), body, &reason);
+        if (!done) {
+            error(400, reason);
+            return;
+        }
+    } else if (request.method != "GET") {
+        error(404, "no such operation");
+        return;
+    }
+    http::json(socket, request, QJsonDocument(listenerState(*station, kind)));
+}
+
 void ControlServer::libraryRoutes(QIODevice *socket, const http::Request &request) {
     const QString path = request.url.path();
     const auto error = [&](int status, const QString &message) {
@@ -475,6 +516,28 @@ void ControlServer::events(QIODevice *socket) {
     send("soundboard", stations_.soundboard().describe());
     connect(&stations_.soundboard(), &Soundboard::changed, socket,
             [this, send] { send("soundboard", stations_.soundboard().describe()); });
+    // Listener features of the selected station.
+    static const char *const kEvents[] = {"chat", "requests", "history"};
+    const auto listeners = [this, send](Social::Kind kind) {
+        send(kEvents[kind], listenerState(*stations_.active(), kind));
+    };
+    for (const Social::Kind kind : {Social::Chat, Social::Requests, Social::History})
+        listeners(kind);
+    connect(&stations_.social(), &Social::changed, socket, listeners);
+    // Selecting another station, or switching a feature, changes all three.
+    const auto shown = [this] {
+        const Station *station = stations_.active();
+        return station->id() + QString::number(station->enabled("EnableChat"))
+               + QString::number(station->enabled("EnableSongRequests"))
+               + QString::number(station->enabled("EnableSongHistory"));
+    };
+    connect(&stations_, &StationManager::changed, socket, [shown, listeners, last = shown()]() mutable {
+        if (shown() == last)
+            return;
+        last = shown();
+        for (const Social::Kind kind : {Social::Chat, Social::Requests, Social::History})
+            listeners(kind);
+    });
     send("library", library_.status());
     send("playlists", playlistNames());
     connect(&playlists_, &Playlists::changed, socket, [this, send] { send("playlists", playlistNames()); });

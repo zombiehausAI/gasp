@@ -1,5 +1,6 @@
 #include "http_server.h"
 
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -32,6 +33,23 @@ QByteArray headerSafe(const QString &value) {
     return out;
 }
 
+constexpr qsizetype kMaxPost = 4096;
+
+// Who a listener is, for rate limits, votes, nicknames and bans: their address. A proxy on this
+// machine is trusted to name the address it forwarded; nothing else is.
+QByteArray listenerId(const QTcpSocket *socket, const Request &request) {
+    QHostAddress address = socket->peerAddress();
+    if (address.isLoopback()) {
+        const QHostAddress forwarded(QString::fromLatin1(request.headers.value("x-forwarded-for").split(',').last().trimmed()));
+        if (!forwarded.isNull())
+            address = forwarded;
+    }
+    bool v4 = false;
+    const quint32 mapped = address.toIPv4Address(&v4);
+    const QString text = v4 ? QHostAddress(mapped).toString() : address.toString();
+    return QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex().left(16);
+}
+
 } // namespace
 
 HttpServer::HttpServer(StationManager &stations, const Profile &profile, QObject *parent)
@@ -45,19 +63,20 @@ void HttpServer::accept() {
     while (QTcpSocket *socket = server_.nextPendingConnection()) {
         socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
         connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-        http::serve(socket, 0, [this, socket](const Request &request) { handle(socket, request); });
+        http::serve(socket, kMaxPost, [this, socket](const Request &request) { handle(socket, request); });
     }
 }
 
 void HttpServer::handle(QTcpSocket *socket, const Request &request) {
     if (request.method == "OPTIONS") {
+        // Content-Type is not allowed across origins, so other web sites cannot post as their visitors.
         reply(socket, request, 200, {}, {},
               "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n"
-              "Access-Control-Allow-Headers: Content-Type, Accept, Authorization\r\n");
+              "Access-Control-Allow-Headers: Accept\r\n");
         return;
     }
-    if (request.method != "GET" && request.method != "HEAD") {
-        reply(socket, request, 405, "text/plain", "Method not allowed", "Allow: GET, HEAD, OPTIONS\r\n");
+    if (request.method != "GET" && request.method != "HEAD" && request.method != "POST") {
+        reply(socket, request, 405, "text/plain", "Method not allowed", "Allow: GET, HEAD, POST, OPTIONS\r\n");
         return;
     }
 
@@ -94,7 +113,9 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
     if (!station)
         station = stations_.active();
 
-    if (isStream || (path == "/" && players.match(QString::fromUtf8(request.headers.value("user-agent"))).hasMatch())) {
+    if (request.method == "POST") {
+        post(socket, request, path, *station);
+    } else if (isStream || (path == "/" && players.match(QString::fromUtf8(request.headers.value("user-agent"))).hasMatch())) {
         stream(socket, request, *station);
     } else if (path == "/api/events") {
         events(socket, *station);
@@ -113,16 +134,45 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
     } else if (path == "/api/stations") {
         json(socket, request, QJsonDocument(stationList(station)));
     } else if (path == "/api/history") {
-        json(socket, request, QJsonDocument(QJsonArray{}));
+        bool given = false;
+        const int asked = query.queryItemValue("limit").toInt(&given);
+        const int limit = given && asked > 0 ? asked : profile_.number("SongHistoryLimit", 10);
+        json(socket, request, QJsonDocument(station->enabled("EnableSongHistory")
+                                                ? stations_.social().history(station->id(), limit) : QJsonArray()));
     } else if (path == "/api/chat") {
-        json(socket, request, QJsonDocument(QJsonObject{{"enabled", false}, {"messages", QJsonArray{}}}));
+        json(socket, request, QJsonDocument(stations_.social().chatFor(station->id(), station->enabled("EnableChat"),
+                                                                        listenerId(socket, request))));
     } else if (path == "/api/reactions") {
-        json(socket, request, QJsonDocument(QJsonObject{{"thumbsUp", 0}, {"thumbsDown", 0}, {"heart", 0}}));
+        json(socket, request, QJsonDocument(stations_.social().reactionsFor(station->id(), listenerId(socket, request))));
     } else if (path.startsWith("/api/")) {
         json(socket, request, QJsonDocument(QJsonObject{{"error", "Not implemented"}}), 404);
     } else {
         asset(socket, request, *station);
     }
+}
+
+// The only things a listener can change.
+void HttpServer::post(QTcpSocket *socket, const Request &request, const QString &path, Station &station) {
+    if (path != "/api/chat" && path != "/api/requests" && path != "/api/reactions") {
+        reply(socket, request, 405, "text/plain", "Method not allowed", "Allow: GET, HEAD, OPTIONS\r\n");
+        return;
+    }
+    if (!request.headers.value("content-type").toLower().startsWith("application/json")) {
+        json(socket, request, QJsonDocument(QJsonObject{{"error", "Expected application/json"}}), 415);
+        return;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(request.body);
+    if (!doc.isObject()) {
+        json(socket, request, QJsonDocument(QJsonObject{{"error", "Expected a JSON object"}}), 400);
+        return;
+    }
+    Social &social = stations_.social();
+    const QByteArray client = listenerId(socket, request);
+    const Social::Reply result =
+        path == "/api/chat" ? social.postChat(station.id(), station.enabled("EnableChat"), client, doc.object())
+        : path == "/api/requests" ? social.postRequest(station.id(), station.enabled("EnableSongRequests"), client, doc.object())
+                                  : social.react(station.id(), client, doc.object());
+    json(socket, request, QJsonDocument(result.body), result.status);
 }
 
 void HttpServer::stream(QTcpSocket *socket, const Request &request, Station &station) {
@@ -175,7 +225,22 @@ void HttpServer::events(QTcpSocket *socket, Station &station) {
         send(branding(*target));
         send(QJsonObject{{"type", "stations_update"}, {"stations", stationList(target)}});
     };
-    send(QJsonObject{{"type", "chat_init"}, {"enabled", false}, {"messages", QJsonArray{}}});
+    Social &social = stations_.social();
+    const QString id = station.id();
+    const bool history = station.enabled("EnableSongHistory");
+    send(QJsonObject{{"type", "chat_init"}, {"enabled", station.enabled("EnableChat")}, {"messages", social.messages(id)}});
+    send(QJsonObject{{"type", "history_init"},
+                     {"history", history ? social.history(id, profile_.number("SongHistoryLimit", 10)) : QJsonArray()}});
+    send(QJsonObject{{"type", "reaction_init"}, {"counts", social.reactionCounts(id)}});
+    send(QJsonObject{{"type", "queue"}, {"requests", social.requests(id)}});
+    connect(&social, &Social::published, socket, [send, target, id](const QString &about, const QJsonObject &event) {
+        if (!target || (!about.isEmpty() && about != id))
+            return;
+        if (event.value("type") == "history_update" && !target->enabled("EnableSongHistory"))
+            send(QJsonObject{{"type", "history_update"}, {"history", QJsonArray()}});
+        else
+            send(event);
+    });
     periodic();
     auto *timer = new QTimer(socket);
     connect(timer, &QTimer::timeout, socket, periodic);
@@ -236,7 +301,7 @@ QJsonObject HttpServer::stats(Station &station) const {
 
 QJsonObject HttpServer::metadata(Station &station) const {
     const Player &player = station.player();
-    if (const Track *track = player.current(); track && station.live() && player.state() != Player::Stopped) {
+    if (const Track *track = station.onAir()) {
         return {{"type", "metadata"}, {"title", track->title}, {"artist", track->artist}, {"album", track->album},
                 {"hasArt", false}, {"albumArtUrl", ""}, {"duration", track->durationMs / 1000.0},
                 {"position", player.positionMs() / 1000.0}, {"isPlaying", player.state() == Player::Playing}};
@@ -252,7 +317,7 @@ QJsonObject HttpServer::branding(const Station &station) const {
     };
     return {{"type", "branding"}, {"stationName", stationName(station)}, {"pageTitle", pageTitle(station)},
             {"accentColor", setting("AccentColor", "#ef4444")}, {"theme", setting("WebTheme", "dark")},
-            {"bannerUrl", "banner.jpg"}, {"logoUrl", ""}, {"enableSongRequests", false},
+            {"bannerUrl", "banner.jpg"}, {"logoUrl", ""}, {"enableSongRequests", station.enabled("EnableSongRequests")},
             {"streamUrl", "/" + station.mount()}, {"defaultVisualizerMode", "bars"}};
 }
 

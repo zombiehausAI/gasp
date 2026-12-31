@@ -23,6 +23,7 @@ private:
     void handle(QTcpSocket *socket, const http::Request &request);
     void stream(QTcpSocket *socket, const http::Request &request, Station &station);
     void events(QTcpSocket *socket, Station &station);
+    void post(QTcpSocket *socket, const http::Request &request, const QString &path, Station &station);
     void asset(QTcpSocket *socket, const http::Request &request, const Station &station);
     QJsonObject stats(Station &station) const;
     QJsonObject metadata(Station &station) const;

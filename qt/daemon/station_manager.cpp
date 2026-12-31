@@ -35,20 +35,22 @@ bool validSetting(const QString &key, const QJsonValue &value) {
         return value.toInt(-1) >= 32 && value.toInt(-1) <= 320;
     if (key == "AppStreamVolume")
         return value.toInt(-1) >= 0 && value.toInt(-1) <= 150;
-    if (key == "ShowOnMainPage")
+    if (key == "ShowOnMainPage" || key == "EnableChat" || key == "EnableSongRequests" || key == "EnableSongHistory")
         return value.isBool();
     if (key == "StationName" || key == "PageTitle" || key == "HostName" || key == "GenreTag")
         return text(200);
     return false;
 }
 
-const char *const kMirrored[] = {"StationName", "PageTitle", "HostName", "GenreTag", "AudioFormat", "Bitrate", "AppStreamVolume"};
+const char *const kMirrored[] = {"StationName", "PageTitle", "HostName", "GenreTag", "AudioFormat", "Bitrate", "AppStreamVolume",
+                                "EnableChat", "EnableSongRequests", "EnableSongHistory"};
 
 } // namespace
 
 StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent)
     : QObject(parent), profile_(profile), targets_(targets), factory_(std::move(factory)),
-      microphone_(profile, targets, factory_), sound_(profile), soundboard_(profile) {
+      microphone_(profile, targets, factory_), sound_(profile), soundboard_(profile),
+      social_(profile, profile.dataDir()) {
     QList<QJsonObject> saved;
     for (const auto &value : profile_.stations())
         saved.append(value.toObject());
@@ -79,7 +81,9 @@ StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFa
             // The primary station follows the profile's top-level settings.
             for (const char *key : kMirrored) {
                 const QString name = QLatin1String(key);
-                if (name == "Bitrate" || name == "AppStreamVolume")
+                if (name.startsWith("Enable"))
+                    config.insert(name, profile_.value(name).toBool(config.value(name).toBool(true)));
+                else if (name == "Bitrate" || name == "AppStreamVolume")
                     config.insert(name, profile_.number(name, name == "Bitrate" ? 128 : 100));
                 else
                     config.insert(name, profile_.text(name, config.value(name).toString(name == "AudioFormat" ? "Mp3" : "")));
@@ -123,6 +127,13 @@ Station *StationManager::create(const QJsonObject &config) {
     station->dsp().configure(sound_.eq(), sound_.processor());
     connect(station, &Station::changed, this, &StationManager::changed);
     connect(&station->hub(), &BroadcastHub::liveChanged, this, &StationManager::changed);
+    const auto playing = [this, station] {
+        const Track *track = station->onAir();
+        social_.nowPlaying(station->id(), track ? track->title : QString(), track ? track->artist : QString(),
+                           track ? track->album : QString());
+    };
+    connect(&station->player(), &Player::changed, station, playing);
+    connect(&station->hub(), &BroadcastHub::liveChanged, station, playing);
     return station;
 }
 
@@ -242,6 +253,8 @@ bool StationManager::update(const QString &id, const QJsonObject &changes, QStri
     if (!save(next, activeId_, error))
         return false;
     station->configure(config);
+    announce(*station, changes);
+    emit changed();
     return true;
 }
 
@@ -257,6 +270,7 @@ bool StationManager::remove(const QString &id, QString *error) {
     if (!save(next, activeId, error))
         return false;
     station->stop();
+    social_.forget(station->id());
     stations_.removeOne(station);
     activeId_ = activeId;
     station->deleteLater();
@@ -273,7 +287,18 @@ bool StationManager::updateProfile(const QJsonObject &changes, QString *error) {
         if (changes.contains(QLatin1String(key)))
             config.insert(QLatin1String(key), changes.value(QLatin1String(key)));
     station->configure(config);
-    return save(configs(), activeId_, error);
+    if (!save(configs(), activeId_, error))
+        return false;
+    announce(*station, changes);
+    return true;
+}
+
+// Tells listeners about features that were just switched.
+void StationManager::announce(const Station &station, const QJsonObject &changes) {
+    if (changes.contains("EnableChat"))
+        social_.announceChat(station.id(), station.enabled("EnableChat"));
+    if (changes.contains("EnableSongRequests") || changes.contains("EnableSongHistory"))
+        social_.requestsSwitched(station.id());
 }
 
 void StationManager::startAll() {
@@ -297,7 +322,10 @@ QJsonObject StationManager::describe(const Station &station) const {
             {"CaptureDeviceId", station.text("CaptureDeviceId")},
             {"AudioFormat", station.format()},
             {"Bitrate", station.bitrate()},
-            {"AppStreamVolume", station.config().value("AppStreamVolume").toInt(100)}};
+            {"AppStreamVolume", station.config().value("AppStreamVolume").toInt(100)},
+            {"EnableChat", station.enabled("EnableChat")},
+            {"EnableSongRequests", station.enabled("EnableSongRequests")},
+            {"EnableSongHistory", station.enabled("EnableSongHistory")}};
 }
 
 } // namespace gasp

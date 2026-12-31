@@ -43,6 +43,10 @@ public:
     BroadcastHub &hub() { return hub_; }
     Player &player() { return player_; }
     const Player &player() const { return player_; }
+    // The player's track while it is part of the broadcast, else null.
+    const Track *onAir() const { return live() && player_.state() != Player::Stopped ? player_.current() : nullptr; }
+    // A listener feature (EnableChat and the like); on unless switched off.
+    bool enabled(const char *key) const { return config_.value(key).toBool(true); }
     // Applies new settings, restarting the encoder or the capture only if they are affected.
     void configure(const QJsonObject &config);
     void retune(const QJsonObject &targets); // the available apps and devices changed

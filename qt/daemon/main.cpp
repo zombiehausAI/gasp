@@ -6,6 +6,8 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QSocketNotifier>
@@ -107,6 +109,7 @@ int main(int argc, char **argv) {
         {"control-socket", "Unix socket for the local UI.", "path",
          QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/gasp/control.sock"},
         {"tone", "Replace every capture with a test tone."},
+        {"off-air", "Do not start the stations."},
     });
     cli.process(app);
 
@@ -172,7 +175,9 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "gaspd: remote management failed to start on %s:%d\n", qPrintable(admin.bind), admin.port);
     }
     targets.watch();
-    stations.startAll();
+    // The launcher leaves this file so that opening the console does not put anyone on air.
+    if (!cli.isSet("off-air") && !QFile::exists(QFileInfo(cli.value("control-socket")).path() + "/off-air"))
+        stations.startAll();
 
     const int fd = signalfd(-1, &stopSignals, SFD_CLOEXEC);
     QSocketNotifier stop(fd, QSocketNotifier::Read);

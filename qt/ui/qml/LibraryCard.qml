@@ -131,8 +131,8 @@ Column {
                 x: 6
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - 50
-                Text { width: parent.width; elide: Text.ElideRight; text: entry.model.title; color: Theme.text; font.pixelSize: 12 }
-                Text { width: parent.width; elide: Text.ElideRight; text: entry.model.artist; color: Theme.dim; font.pixelSize: 11 }
+                PlainText { width: parent.width; elide: Text.ElideRight; text: entry.model.title; color: Theme.text; font.pixelSize: 12 }
+                PlainText { width: parent.width; elide: Text.ElideRight; text: entry.model.artist; color: Theme.dim; font.pixelSize: 11 }
             }
             GButton {
                 anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }

@@ -33,6 +33,9 @@ class DaemonClient : public QObject {
     Q_PROPERTY(double micLevel READ micLevel NOTIFY levelsChanged)
     Q_PROPERTY(QVariantList reduction READ reduction NOTIFY levelsChanged)
     Q_PROPERTY(QVariantMap eq READ eq NOTIFY eqChanged)
+    Q_PROPERTY(QVariantMap chat READ chat NOTIFY chatChanged)
+    Q_PROPERTY(QVariantMap requests READ requests NOTIFY requestsChanged)
+    Q_PROPERTY(QVariantMap history READ history NOTIFY historyChanged)
     Q_PROPERTY(QVariantMap soundboard READ soundboard NOTIFY soundboardChanged)
     Q_PROPERTY(QVariantMap processor READ processor NOTIFY processorChanged)
 public:
@@ -58,6 +61,9 @@ public:
     double micLevel() const { return micLevel_; }
     QVariantList reduction() const { return reduction_; }
     QVariantMap eq() const { return eq_; }
+    QVariantMap chat() const { return chat_; }
+    QVariantMap requests() const { return requests_; }
+    QVariantMap history() const { return history_; }
     QVariantMap soundboard() const { return soundboard_; }
     QVariantMap processor() const { return processor_; }
     // Any control API operation. `done` receives the reply object; failures show in `error`.
@@ -88,6 +94,9 @@ signals:
     void playlistsChanged();
     void micChanged();
     void eqChanged();
+    void chatChanged();
+    void requestsChanged();
+    void historyChanged();
     void soundboardChanged();
     void processorChanged();
 private:
@@ -106,6 +115,7 @@ private:
     QByteArray key_;
     bool connected_ = false;
     QVariantMap state_, profile_, targets_, player_, library_, mic_, eq_, processor_, soundboard_;
+    QVariantMap chat_, requests_, history_;
     QVariantList reduction_;
     QVariantList columns_;
     QStringList collapsed_, playlists_;

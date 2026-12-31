@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
-project(gasp VERSION 2.0.0 LANGUAGES CXX)
+# VERSION at the repository root is the one place the version is written.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" GASP_VERSION_TEXT LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION")
+project(gasp VERSION ${GASP_VERSION_TEXT} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,6 +33,7 @@ add_library(gaspcore STATIC
     daemon/output.cpp
     daemon/microphone.cpp
     daemon/sound.cpp
+    daemon/social.cpp
     daemon/soundboard.cpp
     daemon/playlists.cpp
     daemon/track.cpp)
@@ -71,7 +75,8 @@ if(Qt6Quick_FOUND)
                   ui/qml/GCombo.qml ui/qml/StationBar.qml ui/qml/StationCard.qml ui/qml/PlayerCard.qml
                   ui/qml/LibraryCard.qml ui/qml/PagedList.qml ui/qml/FolderPicker.qml ui/qml/MixerCard.qml
                   ui/qml/ParamSlider.qml ui/qml/EqCard.qml ui/qml/ProcessorCard.qml
-                  ui/qml/SoundCard.qml)
+                  ui/qml/SoundCard.qml ui/qml/PlainText.qml ui/qml/ChatCard.qml ui/qml/RequestsCard.qml
+                  ui/qml/MediaCard.qml)
     target_include_directories(gaspui PUBLIC ui)
     target_link_libraries(gaspui PUBLIC Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 

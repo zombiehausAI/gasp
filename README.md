@@ -41,12 +41,13 @@
 - **Microphone:** push to talk or push to mute, ducking, gain, low cut and hear-myself.
 - **Sound:** DJ mixer with 3-band and 10-band EQ, broadcast processor and soundboard.
 - **Listeners:** the 1.x web player and direct stream URLs.
+- **Audience:** live chat with bans and blocked nicknames, song requests, reactions and recently played songs (from the built-in player).
 - **Console:** cards you can drag, collapse, add and remove; VU meters.
 - **Remote control:** a separate management port that needs an API key.
 
 ## Not there yet
 
-Installer and releases, systemd service, TLS for remote control, profile switching, Icecast ingest, Opus and FLAC, fade in and out, audition, tag editing, cover art, now-playing information from other applications, chat, reactions, history, song requests, voice effects, AI DJ, scheduler, relaying, themes and plugins. Cards for these show "Not built yet".
+Published releases, TLS for remote control, profile switching, Icecast ingest, Opus and FLAC, fade in and out, audition, tag editing, cover art, now-playing information from other applications, chat emoji picker and nickname assignment, polls, voice effects, AI DJ, scheduler, relaying, themes and plugins. Cards for these show "Not built yet".
 
 Capturing one application follows a single audio stream, so an application with several (such as a browser) is only partly captured.
 
@@ -68,39 +69,48 @@ sudo pacman -S --needed base-devel cmake qt6-base qt6-declarative pipewire libpu
 ```bash
 git clone -b qt-rewrite https://github.com/zombiehausAI/gasp.git
 cd gasp
-cmake -S qt -B qt/build && cmake --build qt/build -j
-
-qt/build/gaspd     # the daemon
-qt/build/gasp      # in a second terminal: the console
+./gasp.sh dev      # build, start a daemon and open the console
 ```
 
 1. In **Station Settings**, choose an audio source.
 2. Press **ON AIR**.
-3. Listen at `http://localhost:9696/`, or point a player at `http://localhost:9696/stream`.
+3. Listen at `http://localhost:19696/`.
 
-The daemon starts every station that has a usable source as soon as it launches.
+`dev` keeps its data in `~/.gasp-dev` and uses port 19696, so it runs beside an installed gasp without touching its settings or library. `./gasp.sh dev --tone` broadcasts a test tone in place of any captured source.
 
-**Alongside 1.x:** both use `~/.gasp`, and only one of them can run on it at a time. To try 2.0 without touching your 1.x settings and library:
+## Install
 
 ```bash
-qt/build/gaspd --data-dir /tmp/gasp2 --port 19696
+./gasp.sh install      # build and install into ~/.local; from a release archive: ./gasp.sh install
+gaspctl run            # open the console (also in your application menu)
 ```
 
-`--tone` broadcasts a test tone in place of any captured source.
+| Command | What it does |
+|---|---|
+| `gaspctl status` | What is installed and running |
+| `gaspctl start`, `stop`, `restart` | The background daemon; starting it puts your stations on air |
+| `gaspctl enable`, `disable` | Start the daemon at login, or not |
+| `gaspctl logs` | Follow the daemon's log |
+| `gaspctl update` | Install the newest release |
+| `gaspctl uninstall` | Remove gasp; your data in `~/.gasp` stays unless you add `--purge` |
+
+Opening the console starts the daemon off air if it is not running. An installed gasp uses `~/.gasp` and port 9696. Installing 2.0 over 1.x asks first.
+
+The release archive is not self-contained: it uses your system's Qt and libraries, and `gaspctl doctor` lists what is missing.
 
 ### Remote control
 
 On the daemon's machine:
 
 ```bash
-qt/build/gaspd key add my-laptop             # prints the key once
-qt/build/gaspd admin enable --bind 0.0.0.0   # then restart gaspd
+gaspctl key add my-laptop             # prints the key once
+gaspctl admin enable --bind 0.0.0.0   # then: gaspctl restart
 ```
 
 On the other machine:
 
 ```bash
-GASP_API_KEY=… qt/build/gasp --url http://studio.lan:9697
+GASP_API_KEY=… gasp --url http://studio.lan:9697
 ```
 
 > [!WARNING]
@@ -114,6 +124,8 @@ GASP_API_KEY=… qt/build/gasp --url http://studio.lan:9697
 ```
 
 The daemon captures through PipeWire. The console talks to it over a Unix socket that only your user can open, or over the network with a key. The port listeners use has no management functions.
+
+The only things listeners can send there are chat messages, song requests and reactions, each small and rate limited. They are told apart by address, so people behind one router share limits, one vote per song and a ban. Behind a reverse proxy or tunnel on the same machine, the proxy must send `X-Forwarded-For`, or all listeners count as one. A player page hosted on another web site cannot post.
 
 ## Documentation
 
