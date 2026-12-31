@@ -182,6 +182,9 @@ void DaemonClient::take(const QString &kind, const QByteArray &json) {
         micLevel_ = object.value("mic").toDouble();
         reduction_ = object.value("reduction").toArray().toVariantList();
         emit levelsChanged();
+    } else if (kind == "soundboard") {
+        soundboard_ = object.toVariantMap();
+        emit soundboardChanged();
     } else if (kind == "eq") {
         eq_ = object.toVariantMap();
         emit eqChanged();

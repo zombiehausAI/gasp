@@ -1,13 +1,16 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// Chooses a folder on the daemon's machine, which for a remote console is not this one.
+// Chooses a folder, or with `audioFiles` an audio file, on the daemon's machine, which for a
+// remote console is not this one.
 Popup {
     id: picker
     required property var client
     property string path
     property string parentPath
     property var names: []
+    property var files: []
+    property bool audioFiles: false
     signal picked(string path)
 
     parent: Overlay.overlay
@@ -19,10 +22,12 @@ Popup {
     background: Rectangle { radius: 16; color: Theme.card; border.color: Theme.cardBorderHover }
 
     function browse(to) {
-        client.call("GET", "/v1/fs", to ? { path: to } : {}, {}, reply => {
+        const query = audioFiles ? { files: "audio" } : {}
+        client.call("GET", "/v1/fs", to ? Object.assign(query, { path: to }) : query, {}, reply => {
             path = reply.path
             parentPath = reply.parent
             names = reply.folders
+            files = reply.files
             open()
         })
     }
@@ -30,7 +35,7 @@ Popup {
     Column {
         width: parent.width
         spacing: 8
-        Text { text: "Add a music folder"; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
+        Text { text: picker.audioFiles ? "Choose a sound" : "Add a music folder"; color: Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
         Row {
             width: parent.width
             spacing: 6
@@ -45,16 +50,24 @@ Popup {
             width: parent.width
             height: 300
             clip: true
-            model: picker.names
+            model: picker.names.map(n => ({ name: n, folder: true })).concat(picker.files.map(n => ({ name: n, folder: false })))
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
             delegate: ItemDelegate {
                 id: row
-                required property string modelData
+                required property var modelData
                 width: ListView.view.width
-                contentItem: Text { text: "📁 " + row.modelData; color: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
+                contentItem: Text { text: (row.modelData.folder ? "📁 " : "🔊 ") + row.modelData.name; color: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
                 background: Rectangle { radius: 6; color: row.hovered ? Theme.input : "transparent" }
-                onClicked: picker.browse((picker.path === "/" ? "" : picker.path) + "/" + row.modelData)
+                onClicked: {
+                    const full = (picker.path === "/" ? "" : picker.path) + "/" + row.modelData.name
+                    if (row.modelData.folder) {
+                        picker.browse(full)
+                    } else {
+                        picker.picked(full)
+                        picker.close()
+                    }
+                }
             }
         }
         Row {
@@ -62,6 +75,7 @@ Popup {
             spacing: 6
             GButton { text: "Cancel"; onClicked: picker.close() }
             GButton {
+                visible: !picker.audioFiles
                 text: "Add this folder"
                 primary: true
                 onClicked: { picker.picked(picker.path); picker.close() }

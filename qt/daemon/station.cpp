@@ -86,6 +86,7 @@ bool Station::start(QString *error) {
     filled_ = 0;
     duck_ = 1;
     mic_.clear();
+    effects_.clear();
     silence_.start();
     openSource();
     emit changed();
@@ -192,6 +193,17 @@ void Station::addMic(const QByteArray &frames) {
         mic_.remove(0, (excess + kFrameBytes - 1) / kFrameBytes * kFrameBytes);
 }
 
+void Station::addEffect(const QByteArray &frames) {
+    if (!live() || effects_.size() > kBytesPerSecond * 150)
+        return;
+    if (effects_.size() < frames.size())
+        effects_.resize(frames.size(), '\0');
+    auto *to = reinterpret_cast<qint16 *>(effects_.data());
+    const auto *from = reinterpret_cast<const qint16 *>(frames.constData());
+    for (qsizetype i = 0; i < frames.size() / 2; ++i)
+        to[i] = qint16(std::clamp(int(to[i]) + from[i], -32768, 32767));
+}
+
 void Station::deliver(QByteArray pcm) {
     const qsizetype count = pcm.size() / 2;
     auto *samples = reinterpret_cast<qint16 *>(pcm.data());
@@ -202,10 +214,12 @@ void Station::deliver(QByteArray pcm) {
     dsp_.programme(buffer_.data(), count / 2);
 
     const double volume = std::clamp(config_.value("AppStreamVolume").toInt(100), 0, 150) / 100.0;
-    if (onMic_ || duck_ < 0.999 || volume != 1 || !mic_.isEmpty()) {
+    if (onMic_ || duck_ < 0.999 || volume != 1 || !mic_.isEmpty() || !effects_.isEmpty()) {
         static const double attack = std::exp(-1.0 / (0.150 * kSampleRate));
         static const double release = std::exp(-1.0 / (0.350 * kSampleRate));
-        const double target = onMic_ ? std::pow(10.0, -14.0 / 20) : 1.0;
+        const double target = onMic_ || !effects_.isEmpty() ? std::pow(10.0, -14.0 / 20) : 1.0;
+        const auto *effect = reinterpret_cast<const qint16 *>(effects_.constData());
+        const qsizetype effected = std::min(count, effects_.size() / 2);
         const auto *voice = reinterpret_cast<const qint16 *>(mic_.constData());
         const qsizetype voiced = std::min(count, mic_.size() / 2);
         for (qsizetype i = 0; i < count; ++i) {
@@ -213,9 +227,11 @@ void Station::deliver(QByteArray pcm) {
                 const double k = duck_ > target ? attack : release;
                 duck_ = k * duck_ + (1 - k) * target;
             }
-            buffer_[i] = float(buffer_[i] * duck_ * volume) + (i < voiced ? voice[i] / 32768.0f : 0.0f);
+            buffer_[i] = float(buffer_[i] * duck_ * volume) + (i < voiced ? voice[i] / 32768.0f : 0.0f)
+                         + (i < effected ? effect[i] / 32768.0f : 0.0f);
         }
         mic_.remove(0, voiced * 2);
+        effects_.remove(0, effected * 2);
     }
     dsp_.master(buffer_.data(), count / 2);
 
@@ -233,7 +249,7 @@ void Station::deliver(QByteArray pcm) {
 // Keeps the stream flowing when the source delivers nothing, so listeners stay connected and
 // the microphone is still heard.
 void Station::fillSilence() {
-    const qint64 quiet = sinceAudio_.elapsed() - (onMic_ ? 60 : 200);
+    const qint64 quiet = sinceAudio_.elapsed() - (onMic_ || !effects_.isEmpty() ? 60 : 200);
     if (quiet < 0)
         return;
     // By the clock, so that late timer ticks do not starve the stream.

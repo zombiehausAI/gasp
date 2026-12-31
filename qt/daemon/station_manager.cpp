@@ -48,7 +48,7 @@ const char *const kMirrored[] = {"StationName", "PageTitle", "HostName", "GenreT
 
 StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent)
     : QObject(parent), profile_(profile), targets_(targets), factory_(std::move(factory)),
-      microphone_(profile, targets, factory_), sound_(profile) {
+      microphone_(profile, targets, factory_), sound_(profile), soundboard_(profile) {
     QList<QJsonObject> saved;
     for (const auto &value : profile_.stations())
         saved.append(value.toObject());
@@ -101,6 +101,13 @@ StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFa
     });
     // The mic's gain and low cut are saved inside the EQ settings.
     connect(&microphone_, &Microphone::changed, &sound_, &Sound::reload);
+    connect(&soundboard_, &Soundboard::clip, this, [this](const QByteArray &frames) {
+        Station *station = active();
+        // A station capturing the system mix picks the local playback up by itself.
+        if (!(station->live() && station->sourceType() == SourceType::SystemMix))
+            station->addEffect(frames);
+        soundboard_.playHere(frames);
+    });
     microphone_.monitor().setOpen(profile_.value("MicMonitoring").toBool());
 }
 

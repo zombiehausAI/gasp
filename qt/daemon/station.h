@@ -49,6 +49,8 @@ public:
     // While on mic the programme is ducked and the microphone's audio is mixed over it.
     void setOnMic(bool on);
     void addMic(const QByteArray &frames);
+    // Mixed over the programme, which is ducked while it plays. Sounds may overlap.
+    void addEffect(const QByteArray &frames);
     Dsp &dsp() { return dsp_; }
     const Capture &capture() const { return capture_; }
     QString problem() const { return problem_; }
@@ -76,7 +78,7 @@ private:
     QTimer silence_;
     QElapsedTimer sinceAudio_;
     QString problem_;
-    QByteArray mic_;
+    QByteArray mic_, effects_;
     Dsp dsp_;
     std::vector<float> buffer_;
     bool onMic_ = false;

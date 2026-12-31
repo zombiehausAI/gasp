@@ -49,7 +49,10 @@ struct Fixture {
     }};
     Station &station = *stations.primary();
     HttpServer server{stations, profile};
-    Fixture() { server.listen(QHostAddress::LocalHost, 0); }
+    Fixture() {
+        stations.soundboard().localCommand.clear(); // no audio server here
+        server.listen(QHostAddress::LocalHost, 0);
+    }
 };
 
 bool makeTone(const QString &path, double seconds) {
@@ -458,6 +461,32 @@ private slots:
         QCOMPARE(again.eq().value("ActivePreset").toString(), "Lofi Lounge");
         QCOMPARE(again.eq().value("MicGainDb").toDouble(), 3.0);
         QCOMPARE(again.processor().value("preset").toString(), "ClubPunchBass");
+    }
+
+    void soundsReachTheSelectedStationAtTheChosenVolume() {
+        Fixture f;
+        Soundboard &board = f.stations.soundboard();
+        QString error;
+        QVERIFY(f.stations.update(f.station.id(), {{"SourceType", 1}}, &error));
+        QVERIFY2(f.station.start(&error), qPrintable(error));
+        QVERIFY(board.play("Airhorn", &error));
+        QTRY_VERIFY(f.station.levelLeft() > 0.2);
+        QTRY_COMPARE_WITH_TIMEOUT(f.station.levelLeft(), 0.0, 3000); // and it ends
+        QVERIFY(!board.play("Kazoo", &error));
+
+        QSignalSpy clips(&board, &Soundboard::clip);
+        QVERIFY(makeTone(f.dir.filePath("ding.wav"), 0.3));
+        QVERIFY(!board.add("ding", f.dir.filePath("nothing.wav"), &error));
+        QVERIFY(board.add("ding", f.dir.filePath("ding.wav"), &error));
+        QCOMPARE(board.describe().value("custom").toArray().size(), 1);
+        QVERIFY(board.playCustom(0, &error));
+        QTRY_COMPARE(clips.size(), 1);
+        QVERIFY(std::abs(clips[0][0].toByteArray().size() - 44100 * 4 * 3 / 10) < 1000);
+        QVERIFY(board.setVolume(0, &error));
+        QVERIFY(board.play("Bleep", &error));
+        QCOMPARE(clips[1][0].toByteArray().count('\0'), clips[1][0].toByteArray().size());
+        QVERIFY(board.remove(0, &error));
+        QVERIFY(!board.playCustom(0, &error));
     }
 
     void onlyOneEngine() {

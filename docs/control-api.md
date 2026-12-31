@@ -27,7 +27,7 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET `/v1/library/status` | | `{folders, tracks, scanning, scanned, found}` |
 | POST, DELETE `/v1/library/folders` | `{path}` | Adds and scans a folder, or removes it and its tracks |
 | POST `/v1/library/scan`, `/scan/cancel` | | Rescans all folders, or stops |
-| GET `/v1/fs` | query: `path` | Subfolders on the daemon's machine |
+| GET `/v1/fs` | query: `path` | `{path, parent, folders, files}` on the daemon's machine; `files=audio` also lists audio files |
 | GET `/v1/stations/{id}/queue` | query: `offset`, `limit` | `{total, revision, tracks}`; a track's `id` is its queue entry |
 | POST `/v1/stations/{id}/queue` | one of `{add: [library ids]}`, `{addAll: {search, folder}}`, `{remove: [entries]}`, `{top: […]}`, `{bottom: […]}`, `{shuffle: true}`, `{clear: true}` | `{total, revision}` |
 | POST `/v1/stations/{id}/player` | `action` (`play` with optional `entry`, `pause`, `stop`, `next`, `previous`, `seek` with `position` in ms), `shuffle`, `repeat` (0 off, 1 all, 2 one), `crossfade` (seconds), `monitor` (play on the daemon machine's default output) | state |
@@ -37,10 +37,12 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | POST `/v1/mic` | `action` (`tap` toggles the latch or mute; `down`, `up` for holding), and/or `mode` (`PushToTalk`, `PushToMute`), `monitor`, `device`, `gain` (dB, ±12), `lowCut` | As above. A `down` not repeated within 2 s is released |
 | GET, PATCH `/v1/eq` | Profile `DjEq` keys (e.g. `LowGainDb`, `LowKill`, `Bands10Db`, `MasterGainDb`), or `{preset}` | Settings, `presets` and a 48-point `curve` |
 | GET, PATCH `/v1/processor` | `enabled`, `preset`, `drive`, `target`, `ceiling`, `width` | Settings |
+| GET `/v1/soundboard` | | `{builtin, custom, volume}` |
+| POST `/v1/soundboard` | one of `{play: name}`, `{custom: index}`, `{add: {name, path}}`, `{remove: index}`, `{volume}` (0–150) | As above |
 | GET, PUT `/v1/layout` | `{columns, collapsed}` | Card layout, stored in the profile |
 | GET `/v1/profile` | | Editable settings, named as in the profile file |
 | PATCH `/v1/profile` | Any subset | Applied together or not at all |
-| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `eq`, `processor`, `library`, `playlists` and `player` (active station, at most 5 a second) on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |
+| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `soundboard`, `eq`, `processor`, `library`, `playlists` and `player` (active station, at most 5 a second) on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |
 
 Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`
 (why a live station is silent or cannot start) and its `SourceType`, `TargetProcessName`,

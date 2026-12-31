@@ -11,6 +11,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtQml/qqmlextensionplugin.h>
@@ -42,6 +43,7 @@ private slots:
         AudioTargets targets;
         StationManager stations(profile, targets, [](const Capture &) { return std::make_unique<ToneSource>(); });
         Station &station = *stations.primary();
+        stations.soundboard().localCommand.clear();
         ApiKeys keys(dir.path());
         Library library(dir.path());
         QVERIFY(library.open(&error));
@@ -192,6 +194,14 @@ private slots:
             QTest::qWait(1200);
             window->grabWindow().save(shot + ".eq.png");
         }
+
+        // A soundboard button.
+        QTRY_VERIFY(find(window->contentItem(), "sound-Laser"));
+        QSignalSpy clips(&stations.soundboard(), &Soundboard::clip);
+        activate("sound-Laser");
+        QTRY_COMPARE(clips.size(), 1);
+        QVERIFY(stations.soundboard().add("chime", dir.filePath("music/Alpha - First.wav"), &error));
+        QTRY_VERIFY(find(window->contentItem(), "custom-0"));
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }

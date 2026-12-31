@@ -137,6 +137,26 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
         QString reason;
         stations_.sound().setProcessor(QJsonDocument::fromJson(request.body).object(), &reason)
             ? ok(stations_.sound().processor()) : error(400, reason);
+    } else if (path == "/v1/soundboard" && get) {
+        ok(stations_.soundboard().describe());
+    } else if (path == "/v1/soundboard" && post) {
+        // One of {play: name}, {custom: index}, {add: {name, path}}, {remove: index}, {volume}.
+        Soundboard &board = stations_.soundboard();
+        const QJsonObject body = QJsonDocument::fromJson(request.body).object();
+        QString reason = QStringLiteral("nothing to do");
+        bool done = false;
+        if (body.contains("play"))
+            done = board.play(body.value("play").toString(), &reason);
+        else if (body.contains("custom"))
+            done = board.playCustom(body.value("custom").toInt(-1), &reason);
+        else if (body.contains("add"))
+            done = board.add(body.value("add").toObject().value("name").toString(),
+                             body.value("add").toObject().value("path").toString(), &reason);
+        else if (body.contains("remove"))
+            done = board.remove(body.value("remove").toInt(-1), &reason);
+        else if (body.contains("volume"))
+            done = board.setVolume(body.value("volume").toInt(-1), &reason);
+        done ? ok(board.describe()) : error(400, reason);
     } else if (path == "/v1/audio/targets" && get) {
         ok(targets_.current());
     } else if (path == "/v1/stations" && post) {
@@ -350,9 +370,14 @@ void ControlServer::libraryRoutes(QIODevice *socket, const http::Request &reques
             return;
         }
         const QStringList names = dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
+        QStringList files; // only when a file is being chosen, and only audio
+        if (query.queryItemValue("files") == "audio")
+            files = dir.entryList({"*.mp3", "*.wav", "*.m4a", "*.aac", "*.flac", "*.ogg", "*.opus", "*.wma", "*.aiff"},
+                                  QDir::Files, QDir::Name | QDir::IgnoreCase);
         ok({{"path", dir.path()},
             {"parent", QFileInfo(dir.path()).path()},
-            {"folders", QJsonArray::fromStringList(names.mid(0, 2000))}});
+            {"folders", QJsonArray::fromStringList(names.mid(0, 2000))},
+            {"files", QJsonArray::fromStringList(files.mid(0, 2000))}});
     } else {
         error(404, "no such operation");
     }
@@ -447,6 +472,9 @@ void ControlServer::events(QIODevice *socket) {
         send("eq", stations_.sound().describeEq());
         send("processor", stations_.sound().processor());
     });
+    send("soundboard", stations_.soundboard().describe());
+    connect(&stations_.soundboard(), &Soundboard::changed, socket,
+            [this, send] { send("soundboard", stations_.soundboard().describe()); });
     send("library", library_.status());
     send("playlists", playlistNames());
     connect(&playlists_, &Playlists::changed, socket, [this, send] { send("playlists", playlistNames()); });

@@ -259,6 +259,7 @@ Flickable {
                                : delegate.cardId === "card-station-settings" ? station
                                : delegate.cardId === "card-console-player" || delegate.cardId === "card-playlist" ? player
                                : delegate.cardId === "card-dj-eq" ? equaliser
+                               : delegate.cardId === "card-soundboard" ? sounds
                                : delegate.cardId === "card-audio-processor" ? processor
                                : delegate.cardId === "card-audio-routing" ? mixer
                                : delegate.cardId === "card-playlist-manager" ? music : pending
@@ -270,6 +271,7 @@ Flickable {
     Component { id: vu; VuCard { client: board.client } }
     Component { id: mixer; MixerCard { client: board.client } }
     Component { id: equaliser; EqCard { client: board.client } }
+    Component { id: sounds; SoundCard { client: board.client } }
     Component { id: processor; ProcessorCard { client: board.client } }
     Component { id: player; PlayerCard { client: board.client } }
     Component { id: music; LibraryCard { client: board.client } }

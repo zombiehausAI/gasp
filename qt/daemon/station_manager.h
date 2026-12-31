@@ -1,6 +1,7 @@
 #pragma once
 #include "audio_targets.h"
 #include "microphone.h"
+#include "soundboard.h"
 #include "station.h"
 #include "store.h"
 
@@ -18,6 +19,7 @@ public:
 
     Microphone &microphone() { return microphone_; }
     Sound &sound() { return sound_; }
+    Soundboard &soundboard() { return soundboard_; }
     const QList<Station *> &all() const { return stations_; }
     Station *primary() const;
     Station *active() const;
@@ -46,6 +48,7 @@ private:
     SourceFactory factory_;
     Microphone microphone_;
     Sound sound_;
+    Soundboard soundboard_;
     QList<Station *> stations_;
     QString activeId_;
 };
