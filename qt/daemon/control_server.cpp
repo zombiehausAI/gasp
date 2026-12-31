@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QSslServer>
 #include <QTcpSocket>
 #include <QTimer>
 #include <QUrlQuery>
@@ -36,12 +37,6 @@ ControlServer::ControlServer(StationManager &stations, Profile &profile, AudioTa
             http::serve(socket, kMaxBody, [this, socket](const http::Request &r) { handle(socket, r, true); });
         }
     });
-    connect(&tcp_, &QTcpServer::newConnection, this, [this] {
-        while (QTcpSocket *socket = tcp_.nextPendingConnection()) {
-            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-            http::serve(socket, kMaxBody, [this, socket](const http::Request &r) { handle(socket, r, false); });
-        }
-    });
 }
 
 bool ControlServer::listenLocal(const QString &socketPath) {
@@ -55,7 +50,22 @@ bool ControlServer::listenLocal(const QString &socketPath) {
     return local_.listen(socketPath);
 }
 
-bool ControlServer::listenTcp(const QHostAddress &address, quint16 port) { return tcp_.listen(address, port); }
+bool ControlServer::listenTcp(const QHostAddress &address, quint16 port, const QSslConfiguration *tls) {
+    if (tls) {
+        auto server = std::make_unique<QSslServer>();
+        server->setSslConfiguration(*tls);
+        tcp_ = std::move(server);
+    } else {
+        tcp_ = std::make_unique<QTcpServer>();
+    }
+    connect(tcp_.get(), &QTcpServer::pendingConnectionAvailable, this, [this] {
+        while (QTcpSocket *socket = tcp_->nextPendingConnection()) {
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            http::serve(socket, kMaxBody, [this, socket](const http::Request &r) { handle(socket, r, false); });
+        }
+    });
+    return tcp_->listen(address, port);
+}
 
 QJsonObject ControlServer::state() const {
     QJsonArray list;
@@ -182,7 +192,7 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
             ok(state());
         else
             error(400, reason);
-    } else if (path == "/v1/chat" || path == "/v1/requests" || path == "/v1/history") {
+    } else if (path == "/v1/chat" || path == "/v1/requests" || path == "/v1/history" || path == "/v1/poll") {
         listenerRoutes(socket, request);
     } else if (path == "/v1/audition") {
         auditionRoutes(socket, request);
@@ -365,11 +375,12 @@ void ControlServer::station(QIODevice *socket, const http::Request &request) {
 QJsonObject ControlServer::listenerState(const Station &station, Social::Kind kind) const {
     static const char *const kSwitches[] = {"EnableChat", "EnableSongRequests", "EnableSongHistory"};
     QJsonObject out = stations_.social().manage(station.id(), kind);
-    out.insert("enabled", station.enabled(kSwitches[kind]));
+    if (kind != Social::Polls)
+        out.insert("enabled", station.enabled(kSwitches[kind]));
     return out;
 }
 
-// /v1/{chat|requests|history}, for the station named in "station" or else the selected one.
+// /v1/{chat|requests|history|poll}, for the station named in "station" or else the selected one.
 void ControlServer::listenerRoutes(QIODevice *socket, const http::Request &request) {
     const QString path = request.url.path();
     const auto error = [&](int status, const QString &message) {
@@ -383,12 +394,16 @@ void ControlServer::listenerRoutes(QIODevice *socket, const http::Request &reque
         error(404, "no such station");
         return;
     }
-    const Social::Kind kind = path == "/v1/chat" ? Social::Chat : path == "/v1/requests" ? Social::Requests : Social::History;
+    const Social::Kind kind = path == "/v1/chat"       ? Social::Chat
+                              : path == "/v1/requests" ? Social::Requests
+                              : path == "/v1/poll"     ? Social::Polls
+                                                       : Social::History;
     if (request.method == "POST") {
         Social &social = stations_.social();
         QString reason;
         const bool done = kind == Social::Chat       ? social.chatAction(station->id(), body, &reason)
                           : kind == Social::Requests ? social.requestAction(station->id(), body, &reason)
+                          : kind == Social::Polls    ? social.pollAction(station->id(), body, &reason)
                                                      : social.historyAction(station->id(), body, &reason);
         if (!done) {
             error(400, reason);
@@ -661,11 +676,11 @@ void ControlServer::events(QIODevice *socket) {
     connect(&stations_.soundboard(), &Soundboard::changed, socket,
             [this, send] { send("soundboard", stations_.soundboard().describe()); });
     // Listener features of the selected station.
-    static const char *const kEvents[] = {"chat", "requests", "history"};
+    static const char *const kEvents[] = {"chat", "requests", "history", "poll"};
     const auto listeners = [this, send](Social::Kind kind) {
         send(kEvents[kind], listenerState(*stations_.active(), kind));
     };
-    for (const Social::Kind kind : {Social::Chat, Social::Requests, Social::History})
+    for (const Social::Kind kind : {Social::Chat, Social::Requests, Social::History, Social::Polls})
         listeners(kind);
     connect(&stations_.social(), &Social::changed, socket, listeners);
     // Selecting another station, or switching a feature, changes all three.
@@ -679,7 +694,7 @@ void ControlServer::events(QIODevice *socket) {
         if (shown() == last)
             return;
         last = shown();
-        for (const Social::Kind kind : {Social::Chat, Social::Requests, Social::History})
+        for (const Social::Kind kind : {Social::Chat, Social::Requests, Social::History, Social::Polls})
             listeners(kind);
     });
     send("library", library_.status());

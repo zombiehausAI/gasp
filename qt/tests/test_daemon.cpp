@@ -14,6 +14,8 @@
 #include <QLocalSocket>
 #include <QProcess>
 #include <QSignalSpy>
+#include <QSslConfiguration>
+#include <QSslSocket>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -201,6 +203,42 @@ private slots:
         QVERIFY(fetch(control.tcpPort(), auth).startsWith("HTTP/1.1 200"));
         QVERIFY(keys.revoke("test"));
         QVERIFY(fetch(control.tcpPort(), auth).startsWith("HTTP/1.1 401"));
+    }
+
+    void controlOverTlsWithAGeneratedCertificate() {
+        QTemporaryDir dir;
+        AdminSettings admin;
+        admin.certPath = dir.filePath("cert.pem");
+        admin.keyPath = dir.filePath("key.pem");
+        QCOMPARE(QProcess::execute("openssl", {"req", "-x509", "-newkey", "ec", "-pkeyopt",
+                                               "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=gasp",
+                                               "-keyout", admin.keyPath, "-out", admin.certPath}), 0);
+        QVERIFY(admin.save(dir.path()));
+        QSslConfiguration tls;
+        QString error;
+        QVERIFY2(AdminSettings::load(dir.path()).tls(&tls, &error), qPrintable(error));
+
+        Fixture f;
+        ApiKeys keys(dir.path());
+        Library library(dir.path());
+        Playlists playlists(dir.path(), library);
+        ControlServer control(f.stations, f.profile, f.targets, library, playlists, keys);
+        QVERIFY(control.listenTcp(QHostAddress::LocalHost, 0, &tls));
+        const QString key = keys.create("test", &error);
+
+        QSslSocket socket;
+        socket.setPeerVerifyMode(QSslSocket::VerifyNone);
+        socket.connectToHostEncrypted("127.0.0.1", control.tcpPort());
+        QTRY_VERIFY(socket.isEncrypted());
+        QCOMPARE(fingerprint(socket.peerCertificate()), fingerprint(tls.localCertificate()));
+        socket.write("GET /v1/state HTTP/1.1\r\nX-Gasp-Key: " + key.toLatin1() + "\r\n\r\n");
+        QByteArray reply;
+        QTRY_VERIFY((reply += socket.readAll()).contains("stations"));
+        // Plain HTTP gets nowhere.
+        QVERIFY(!fetch(control.tcpPort(), "/_gasp/health").startsWith("HTTP/1.1 200"));
+
+        admin.keyPath = dir.filePath("missing.pem");
+        QVERIFY(!admin.tls(&tls, &error));
     }
 
     void localSocketControlsBroadcastAndProfile() {
@@ -516,6 +554,37 @@ private slots:
         QCOMPARE(next.editable().value("StationName").toString(), "Mine");
         QVERIFY(!next.remove("Night", &error)); // in use
         QVERIFY(!next.remove("Default", &error));
+    }
+
+    void pollsCountOneVotePerListenerAndNicknamesCanBeAssigned() {
+        Fixture f;
+        Social &social = f.stations.social();
+        const QString id = f.station.id();
+        QString error;
+        QVERIFY(!social.pollAction(id, {{"start", QJsonObject{{"question", "Q"}, {"options", QJsonArray{"only"}}}}}, &error));
+        QVERIFY(social.pollAction(id, {{"start", QJsonObject{{"question", "Q"}, {"options", QJsonArray{"A", "B"}}}}}, &error));
+        QByteArray reply = fetch(f.server.port(), "/api/poll/current");
+        QJsonObject poll = bodyOf(reply).value("poll").toObject();
+        QCOMPARE(poll.value("question").toString(), "Q");
+        const QByteArray vote = "{\"pollId\":\"" + poll.value("id").toString().toLatin1() + "\",\"optionIndex\":1}";
+        QVERIFY(post(f.server.port(), "/api/poll/vote", vote).startsWith("HTTP/1.1 200"));
+        QVERIFY(post(f.server.port(), "/api/poll/vote", vote).startsWith("HTTP/1.1 409"));
+        QVERIFY(post(f.server.port(), "/api/poll/vote", vote, "203.0.113.9").startsWith("HTTP/1.1 200"));
+        QCOMPARE(social.pollEvent(id).value("poll").toObject().value("totalVotes").toInt(), 2);
+        QVERIFY(social.pollAction(id, {{"end", true}}, &error));
+        QCOMPARE(social.pollEvent(id).value("type").toString(), "poll_ended");
+        QVERIFY(post(f.server.port(), "/api/poll/vote", vote, "203.0.113.10").startsWith("HTTP/1.1 404"));
+
+        QVERIFY(post(f.server.port(), "/api/chat", "{\"sender\":\"ann\",\"text\":\"hi\"}").startsWith("HTTP/1.1 200"));
+        const QString message = social.messages(id).first().toObject().value("id").toString();
+        QSignalSpy events(&social, &Social::published);
+        QVERIFY(!social.chatAction(id, {{"assign", message}, {"name", "Gasp DJ"}}, &error));
+        QVERIFY(social.chatAction(id, {{"assign", message}, {"name", "Annie"}}, &error));
+        QCOMPARE(events.first().at(1).toJsonObject().value("assigned").toString(), "Annie");
+        // The new name is theirs; someone else cannot take it.
+        QVERIFY(post(f.server.port(), "/api/chat", "{\"sender\":\"Annie\",\"text\":\"x\"}", "203.0.113.11")
+                    .startsWith("HTTP/1.1 400"));
+        QVERIFY(post(f.server.port(), "/api/chat", "{\"sender\":\"Annie\",\"text\":\"x\"}").startsWith("HTTP/1.1 200"));
     }
 
     void playlistsRoundTripAndStayInTheirFolder() {

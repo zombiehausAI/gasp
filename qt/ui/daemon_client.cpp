@@ -1,14 +1,25 @@
 #include "daemon_client.h"
+#include "remotes.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <QSslCertificate>
 #include <QTimer>
 #include <QUrlQuery>
 #include <QtQml/qqmlengine.h>
 
-DaemonClient::DaemonClient(QObject *parent) : QObject(parent) {}
+DaemonClient::DaemonClient(QObject *parent) : QObject(parent) {
+    // Nothing, the key included, is sent until the certificate has been accepted.
+    connect(&network_, &QNetworkAccessManager::sslErrors, this, [this](QNetworkReply *reply, const QList<QSslError> &errors) {
+        const QSslCertificate certificate = reply->sslConfiguration().peerCertificate();
+        if (isPinned(certificate, pin_))
+            reply->ignoreSslErrors(errors);
+        else
+            setError("The daemon's certificate is not trusted. Its fingerprint is " + certificateFingerprint(certificate));
+    });
+}
 
 DaemonClient::~DaemonClient() {
     ++generation_;
@@ -25,7 +36,8 @@ void DaemonClient::useLocalSocket(const QString &path) {
     openEvents();
 }
 
-void DaemonClient::useRemote(const QUrl &base, const QString &key) {
+void DaemonClient::useRemote(const QUrl &base, const QString &key, const QString &pin) {
+    pin_ = pin;
     socketPath_.clear();
     base_ = base;
     key_ = key.toLatin1();
@@ -188,6 +200,9 @@ void DaemonClient::take(const QString &kind, const QByteArray &json) {
     } else if (kind == "audition") {
         audition_ = object.toVariantMap();
         emit auditionChanged();
+    } else if (kind == "poll") {
+        poll_ = object.toVariantMap();
+        emit pollChanged();
     } else if (kind == "chat") {
         chat_ = object.toVariantMap();
         emit chatChanged();

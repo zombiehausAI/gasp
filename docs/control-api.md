@@ -7,8 +7,10 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 - **Unix socket** `$XDG_RUNTIME_DIR/gasp/control.sock`, directory mode 0700. Only the same user can
   open it, so no key is needed. A local UI uses this.
 - **TCP**, off until `gaspd admin enable` (default 127.0.0.1:9697). Every request needs
-  `X-Gasp-Key` or `Authorization: Bearer`, from localhost too. TLS is not implemented yet; if a
-  certificate is configured, TCP stays off.
+  `X-Gasp-Key` or `Authorization: Bearer`, from localhost too. `gaspd admin tls` makes a
+  self-signed certificate (or takes `--cert`/`--key`, or a PKCS#12 `--cert` with `--password`, as
+  1.x's `admin.json` holds it). A configured certificate that cannot be loaded keeps TCP off.
+  Clients pin a self-signed certificate by its SHA-256 fingerprint.
 
 ## Implemented
 
@@ -42,14 +44,15 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET, PATCH `/v1/processor` | `enabled`, `preset`, `drive`, `target`, `ceiling`, `width` | Settings |
 | GET `/v1/soundboard` | | `{builtin, custom, volume}` |
 | POST `/v1/soundboard` | one of `{play: name}`, `{custom: index}`, `{add: {name, path}}`, `{remove: index}`, `{volume}` (0–150) | As above |
-| GET, POST `/v1/chat` | `station` (default: active) and one of `{send}`, `{delete: id}`, `{clear: true}`, `{ban: message id}`, `{unban: userId}`, `{block: word}`, `{unblock: word}` | `{station, enabled, messages, blacklist, bans}` |
+| GET, POST `/v1/chat` | `station` (default: active) and one of `{send}`, `{delete: id}`, `{clear: true}`, `{ban: message id}`, `{unban: userId}`, `{block: word}`, `{unblock: word}`, `{assign: message id, name}` | `{station, enabled, messages, blacklist, bans}` |
 | GET, POST `/v1/requests` | `station`, `action` (`accept`, `decline`, `up`, `down`, `remove`, `clear`), `id` | `{station, enabled, items}` |
 | GET, POST `/v1/history` | `station` and one of `{remove: id}`, `{clear: true}`, `{resetReactions: true}` | `{station, enabled, items, reactions}` |
+| GET, POST `/v1/poll` | `station` and `{start: {question, options}}` (2–6 options) or `{end: true}` | `{station, poll}` |
 | POST `/v1/nowplaying` | `action` (`playpause`, `next`, `previous`) | Controls the application the active station is showing; state |
 | GET, PUT `/v1/layout` | `{columns, collapsed}` | Card layout, stored in the profile |
 | GET `/v1/profile` | | Editable settings, named as in the profile file |
 | PATCH `/v1/profile` | Any subset | Applied together or not at all |
-| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `soundboard`, `eq`, `processor`, `chat`, `requests`, `history` (as the three routes above, for the active station), `library`, `playlists` `player` (active station, at most 5 a second) and `audition` on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |
+| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `soundboard`, `eq`, `processor`, `chat`, `requests`, `history`, `poll` (as the routes above, for the active station), `library`, `playlists` `player` (active station, at most 5 a second) and `audition` on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |
 
 Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`
 (why a live station is silent or cannot start) and its `SourceType`, `TargetProcessName`,
@@ -59,7 +62,7 @@ built-in player, `nowTitle`, `nowArtist` and `nowPlaying` come from MPRIS.
 
 ## Listener port
 
-GET routes of 1.x for the player, plus `POST /api/chat`, `/api/requests` and `/api/reactions`
+GET routes of 1.x for the player, plus `POST /api/chat`, `/api/requests`, `/api/reactions` and `/api/poll/vote`
 (`/api/{station}/…` or `?station=`), and `GET /api/albumart` for the built-in player's current cover. Posts need `Content-Type: application/json`, at most 4 KiB.
 Over the limit is 429. There are no clear or moderation routes here.
 

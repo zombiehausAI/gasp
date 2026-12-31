@@ -8,6 +8,9 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSslCertificate>
+#include <QSslKey>
+#include <QSslSocket>
 
 namespace gasp {
 
@@ -348,7 +351,9 @@ AdminSettings AdminSettings::load(const QString &dataDir) {
     out.enabled = json.value("Enabled").toBool(false);
     out.bind = json.value("Bind").toString(out.bind);
     out.port = json.value("Port").toInt(out.port);
-    out.usesTls = !json.value("CertPath").toString().trimmed().isEmpty();
+    out.certPath = json.value("CertPath").toString().trimmed();
+    out.certPassword = json.value("CertPassword").toString();
+    out.keyPath = json.value("KeyPath").toString().trimmed();
     return out;
 }
 
@@ -358,8 +363,56 @@ bool AdminSettings::save(const QString &dataDir) const {
     json.insert("Enabled", enabled);
     json.insert("Bind", bind);
     json.insert("Port", port);
+    json.insert("CertPath", certPath);
+    json.insert("CertPassword", certPassword);
+    json.insert("KeyPath", keyPath);
     QDir().mkpath(dataDir);
     return writeJsonFile(path, QJsonDocument(json));
+}
+
+bool AdminSettings::tls(QSslConfiguration *out, QString *error) const {
+    if (!QSslSocket::supportsSsl()) {
+        *error = QStringLiteral("TLS is not available (OpenSSL was not found)");
+        return false;
+    }
+    QFile certificateFile(certPath);
+    if (!certificateFile.open(QIODevice::ReadOnly)) {
+        *error = QStringLiteral("cannot read the certificate ") + certPath;
+        return false;
+    }
+    QList<QSslCertificate> chain;
+    QSslKey key;
+    if (keyPath.isEmpty()) {
+        QSslCertificate certificate;
+        QList<QSslCertificate> others;
+        if (!QSslCertificate::importPkcs12(&certificateFile, &key, &certificate, &others, certPassword.toUtf8())) {
+            *error = QStringLiteral("cannot open the PKCS#12 certificate (wrong password?)");
+            return false;
+        }
+        chain = QList<QSslCertificate>{certificate} + others;
+    } else {
+        chain = QSslCertificate::fromData(certificateFile.readAll(), QSsl::Pem);
+        QFile keyFile(keyPath);
+        const QByteArray pem = keyFile.open(QIODevice::ReadOnly) ? keyFile.readAll() : QByteArray();
+        for (const QSsl::KeyAlgorithm algorithm : {QSsl::Ec, QSsl::Rsa}) {
+            if (key.isNull())
+                key = QSslKey(pem, algorithm, QSsl::Pem, QSsl::PrivateKey, certPassword.toUtf8());
+        }
+    }
+    if (chain.isEmpty() || chain.first().isNull() || key.isNull()) {
+        *error = QStringLiteral("the certificate or its private key is not valid");
+        return false;
+    }
+    *out = QSslConfiguration::defaultConfiguration();
+    out->setLocalCertificateChain(chain);
+    out->setPrivateKey(key);
+    out->setProtocol(QSsl::TlsV1_2OrLater);
+    out->setPeerVerifyMode(QSslSocket::VerifyNone); // clients prove themselves with a key
+    return true;
+}
+
+QString fingerprint(const QSslCertificate &certificate) {
+    return QString::fromLatin1(certificate.digest(QCryptographicHash::Sha256).toHex(':').toUpper());
 }
 
 } // namespace gasp

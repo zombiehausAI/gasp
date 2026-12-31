@@ -27,7 +27,7 @@ apt-get install -y -qq --no-install-recommends build-essential cmake pkg-config 
     libgl-dev libegl-dev libopengl-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1 libfreetype6 \
     libdbus-1-3 libglib2.0-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
     libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libx11-xcb1 libwayland-client0 \
-    libwayland-cursor0 libwayland-egl1 ffmpeg dbus fonts-dejavu-core > /dev/null # the last three for the tests
+    libwayland-cursor0 libwayland-egl1 libssl3 openssl ffmpeg dbus fonts-dejavu-core > /dev/null # the last four for the tests
 
 if [[ ! -x "${QT}/bin/qmake" ]]; then
     echo "==> Qt ${QT_VERSION}"
@@ -82,7 +82,7 @@ cp "${BUILD}/gaspd" "${BUILD}/gasp" "${OUT}/"
 printf '[Paths]\nPrefix=.\nLibraries=lib\nPlugins=plugins\nQmlImports=qml\n' > "${OUT}/qt.conf"
 for group in platforms platformthemes platforminputcontexts xcbglintegrations egldeviceintegrations \
              wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client \
-             imageformats iconengines networkinformation; do
+             imageformats iconengines networkinformation tls; do
     if [[ -d "${QT}/plugins/${group}" ]]; then
         cp -R "${QT}/plugins/${group}" "${OUT}/plugins/"
     fi
@@ -99,6 +99,8 @@ rm -f "${OUT}"/plugins/platforms/libq{eglfs,linuxfb,minimalegl,vkkhrdisplay,vnc}
 rm -rf "${OUT:?}/plugins/egldeviceintegrations"
 rm -f "${OUT}/plugins/platformthemes/libqgtk3.so" # would drag in all of GTK
 
+# Qt opens OpenSSL at run time, so ldd does not show it.
+cp -L /usr/lib/x86_64-linux-gnu/lib{ssl,crypto}.so.3 "${OUT}/lib/"
 cp "${FFMPEG}/ffmpeg" "${OUT}/tools/"
 cp "${FFMPEG}/COPYING.LGPLv2.1" "${OUT}/licenses/LGPL-2.1.txt"
 cp /usr/bin/pacat "${OUT}/tools/pacat.bin"

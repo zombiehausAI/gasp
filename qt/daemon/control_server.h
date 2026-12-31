@@ -8,6 +8,8 @@
 #include <QLocalServer>
 #include <QTcpServer>
 
+#include <memory>
+
 namespace gasp {
 
 // The management API, apart from the listener port. Two ways in: a Unix socket that only this user
@@ -22,8 +24,9 @@ public:
     // Plays one track to this machine's speakers only; it never reaches a station.
     Player &audition() { return audition_; }
     bool listenLocal(const QString &socketPath);
-    bool listenTcp(const QHostAddress &address, quint16 port);
-    quint16 tcpPort() const { return tcp_.serverPort(); }
+    // Over TLS when a configuration is given.
+    bool listenTcp(const QHostAddress &address, quint16 port, const QSslConfiguration *tls = nullptr);
+    quint16 tcpPort() const { return tcp_ ? tcp_->serverPort() : 0; }
 private:
     void handle(QIODevice *socket, const http::Request &request, bool trusted);
     void events(QIODevice *socket);
@@ -53,7 +56,7 @@ private:
     Mpris *mpris_ = nullptr;
     ApiKeys &keys_;
     QLocalServer local_;
-    QTcpServer tcp_;
+    std::unique_ptr<QTcpServer> tcp_;
     Player audition_;
 };
 

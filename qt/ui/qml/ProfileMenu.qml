@@ -20,6 +20,7 @@ GButton {
 
     Popup {
         id: popup
+        focus: true
         y: button.height + 6
         x: button.width - width
         width: 300

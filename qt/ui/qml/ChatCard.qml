@@ -105,6 +105,12 @@ Column {
                     GButton {
                         visible: !message.modelData.isHost
                         flat_: true
+                        text: "✏"
+                        onClicked: { renaming.message = message.modelData.id; renaming.who = message.modelData.sender }
+                    }
+                    GButton {
+                        visible: !message.modelData.isHost
+                        flat_: true
                         text: "Ban"
                         onClicked: root.send({ ban: message.modelData.id })
                     }
@@ -115,16 +121,60 @@ Column {
         }
     }
 
+    // Give a listener another nickname.
+    Row {
+        id: renaming
+        property string message
+        property string who
+        visible: message !== ""
+        width: parent.width
+        spacing: 6
+        GField {
+            width: parent.width - dismiss.width - 6
+            placeholderText: "New nickname for " + renaming.who.replace(/[<>&]/g, "") + ", then Enter"
+            maximumLength: 32
+            onAccepted: { root.send({ assign: renaming.message, name: text }, () => renaming.message = ""); clear() }
+        }
+        GButton { id: dismiss; flat_: true; text: "✕"; onClicked: renaming.message = "" }
+    }
+
     Row {
         width: parent.width
         spacing: 6
         GField {
             id: input
             objectName: "chatInput"
-            width: parent.width - sendButton.width - 6
+            width: parent.width - sendButton.width - emojiButton.width - 12
             placeholderText: "Message as " + (root.client.profile.HostName || "DJ")
             maximumLength: 300
             onAccepted: root.sendInput()
+        }
+        GButton {
+            id: emojiButton
+            objectName: "emoji"
+            text: "😊"
+            onClicked: picker.open()
+            Popup {
+                id: picker
+                focus: true
+                y: -height - 4
+                x: emojiButton.width - width
+                padding: 8
+                background: Rectangle { radius: 10; color: Theme.card; border.color: Theme.cardBorderHover }
+                Grid {
+                    columns: 8
+                    Repeater {
+                        model: ["😮", "😊", "😀", "😉", "😛", "😎", "😢", "😭", "😆", "😐", "❤️", "💔", "🔥", "👍", "👎", "👏",
+                                "🎉", "🎵", "📻", "🚀", "💯", "💀", "⭐", "👀", "✨", "👋", "😍", "🤔", "🥳", "🤘", "🍻", "⚡"]
+                        delegate: GButton {
+                            required property string modelData
+                            flat_: true
+                            text: modelData
+                            onClicked: { input.insert(input.cursorPosition, modelData); picker.close(); input.forceActiveFocus() }
+                        }
+                    }
+                }
+            }
         }
         GButton { id: sendButton; text: "Send"; onClicked: root.sendInput() }
     }

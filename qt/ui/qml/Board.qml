@@ -261,6 +261,7 @@ Flickable {
                                : delegate.cardId === "card-dj-eq" ? equaliser
                                : delegate.cardId === "card-soundboard" ? sounds
                                : delegate.cardId === "card-chat" ? chat
+                               : delegate.cardId === "card-polls" ? polls
                                : delegate.cardId === "card-queue" ? requests
                                : delegate.cardId === "card-media-player" ? media
                                : delegate.cardId === "card-audio-processor" ? processor
@@ -276,6 +277,7 @@ Flickable {
     Component { id: equaliser; EqCard { client: board.client } }
     Component { id: sounds; SoundCard { client: board.client } }
     Component { id: chat; ChatCard { client: board.client } }
+    Component { id: polls; PollCard { client: board.client } }
     Component { id: requests; RequestsCard { client: board.client } }
     Component { id: media; MediaCard { client: board.client } }
     Component { id: processor; ProcessorCard { client: board.client } }

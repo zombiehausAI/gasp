@@ -150,6 +150,8 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
     } else if (path == "/api/chat") {
         json(socket, request, QJsonDocument(stations_.social().chatFor(station->id(), station->enabled("EnableChat"),
                                                                         listenerId(socket, request))));
+    } else if (path == "/api/poll/current") {
+        json(socket, request, QJsonDocument(stations_.social().pollEvent(station->id())));
     } else if (path == "/api/reactions") {
         json(socket, request, QJsonDocument(stations_.social().reactionsFor(station->id(), listenerId(socket, request))));
     } else if (path.startsWith("/api/")) {
@@ -161,7 +163,7 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
 
 // The only things a listener can change.
 void HttpServer::post(QTcpSocket *socket, const Request &request, const QString &path, Station &station) {
-    if (path != "/api/chat" && path != "/api/requests" && path != "/api/reactions") {
+    if (path != "/api/chat" && path != "/api/requests" && path != "/api/reactions" && path != "/api/poll/vote") {
         reply(socket, request, 405, "text/plain", "Method not allowed", "Allow: GET, HEAD, OPTIONS\r\n");
         return;
     }
@@ -177,7 +179,8 @@ void HttpServer::post(QTcpSocket *socket, const Request &request, const QString 
     Social &social = stations_.social();
     const QByteArray client = listenerId(socket, request);
     const Social::Reply result =
-        path == "/api/chat" ? social.postChat(station.id(), station.enabled("EnableChat"), client, doc.object())
+        path == "/api/poll/vote" ? social.vote(client, doc.object())
+        : path == "/api/chat" ? social.postChat(station.id(), station.enabled("EnableChat"), client, doc.object())
         : path == "/api/requests" ? social.postRequest(station.id(), station.enabled("EnableSongRequests"), client, doc.object())
                                   : social.react(station.id(), client, doc.object());
     json(socket, request, QJsonDocument(result.body), result.status);
@@ -241,6 +244,7 @@ void HttpServer::events(QTcpSocket *socket, Station &station) {
                      {"history", history ? social.history(id, profile_.number("SongHistoryLimit", 10)) : QJsonArray()}});
     send(QJsonObject{{"type", "reaction_init"}, {"counts", social.reactionCounts(id)}});
     send(QJsonObject{{"type", "queue"}, {"requests", social.requests(id)}});
+    send(social.pollEvent(id));
     connect(&social, &Social::published, socket, [send, target, id](const QString &about, const QJsonObject &event) {
         if (!target || (!about.isEmpty() && about != id))
             return;

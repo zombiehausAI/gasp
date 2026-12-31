@@ -8,11 +8,16 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostInfo>
+#include <QProcess>
+#include <QSslConfiguration>
+#include <QSslCertificate>
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QSocketNotifier>
 
 #include <csignal>
+#include <sys/stat.h>
 #include <cstdio>
 #include <optional>
 #include <sys/signalfd.h>
@@ -22,11 +27,29 @@ namespace {
 
 constexpr int kRebuild = 75; // the event loop ended to load another profile
 
+// A certificate of this machine's own, for consoles to pin.
+bool selfSigned(const QString &dataDir, gasp::AdminSettings *admin) {
+    admin->certPath = dataDir + "/remote-cert.pem";
+    admin->keyPath = dataDir + "/remote-key.pem";
+    umask(077);
+    QProcess openssl;
+    openssl.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    openssl.start("openssl", {"req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                              "-days", "3650", "-subj", "/CN=gasp", "-addext",
+                              "subjectAltName=DNS:localhost,DNS:" + QHostInfo::localHostName() + ",IP:127.0.0.1",
+                              "-keyout", admin->keyPath, "-out", admin->certPath});
+    if (openssl.waitForFinished(30000) && openssl.exitStatus() == QProcess::NormalExit && openssl.exitCode() == 0)
+        return true;
+    std::fprintf(stderr, "gaspd: could not make a certificate; is openssl installed?\n");
+    return false;
+}
+
 // `gaspd key ...` and `gaspd admin ...`: management set up from the machine itself.
 int command(const QStringList &args, const QString &dataDir) {
     const auto usage = [] {
         std::fprintf(stderr, "Usage: gaspd key add <name> | key list | key revoke <name|id>\n"
-                             "       gaspd admin status | enable [--bind ADDR] [--port N] | disable\n");
+                             "       gaspd admin status | enable [--bind ADDR] [--port N] | disable\n"
+                             "       gaspd admin tls [--cert FILE [--key FILE] [--password TEXT] | --off]\n");
         return 2;
     };
     const QString verb = args.value(1);
@@ -57,7 +80,41 @@ int command(const QStringList &args, const QString &dataDir) {
     }
 
     gasp::AdminSettings admin = gasp::AdminSettings::load(dataDir);
-    if (verb == "enable" || verb == "disable") {
+    if (verb == "tls") {
+        QDir().mkpath(dataDir);
+        admin.certPath.clear();
+        admin.keyPath.clear();
+        admin.certPassword.clear();
+        const QStringList rest = args.mid(2);
+        if (rest.isEmpty()) {
+            if (!selfSigned(dataDir, &admin))
+                return 1;
+        } else if (rest != QStringList{"--off"}) {
+            for (qsizetype i = 0; i < rest.size(); i += 2) {
+                if (i + 1 < rest.size() && rest[i] == "--cert")
+                    admin.certPath = QFileInfo(rest[i + 1]).absoluteFilePath();
+                else if (i + 1 < rest.size() && rest[i] == "--key")
+                    admin.keyPath = QFileInfo(rest[i + 1]).absoluteFilePath();
+                else if (i + 1 < rest.size() && rest[i] == "--password")
+                    admin.certPassword = rest[i + 1];
+                else
+                    return usage();
+            }
+            if (!admin.usesTls())
+                return usage();
+        }
+        QSslConfiguration tls;
+        QString error;
+        if (admin.usesTls() && !admin.tls(&tls, &error)) {
+            std::fprintf(stderr, "gaspd: %s\n", qPrintable(error));
+            return 1;
+        }
+        if (!admin.save(dataDir)) {
+            std::fprintf(stderr, "gaspd: could not save admin.json\n");
+            return 1;
+        }
+        std::printf("Restart the daemon to apply this.\n");
+    } else if (verb == "enable" || verb == "disable") {
         admin.enabled = verb == "enable";
         for (qsizetype i = 2; i < args.size(); i += 2) {
             bool ok = i + 1 < args.size();
@@ -78,6 +135,16 @@ int command(const QStringList &args, const QString &dataDir) {
         return usage();
     }
     std::printf("Remote management: %s on %s:%d\n", admin.enabled ? "enabled" : "disabled", qPrintable(admin.bind), admin.port);
+    QSslConfiguration tls;
+    QString error;
+    if (!admin.usesTls())
+        std::printf("TLS: off%s\n", admin.bind.startsWith("127.") || admin.bind == "localhost" || admin.bind == "::1"
+                                       ? "" : " (the API key would cross the network unencrypted; see 'gaspd admin tls')");
+    else if (admin.tls(&tls, &error))
+        std::printf("TLS: on, certificate fingerprint (SHA-256)\n  %s\n",
+                    qPrintable(gasp::fingerprint(tls.localCertificate())));
+    else
+        std::printf("TLS: broken, so remote management stays off: %s\n", qPrintable(error));
     return 0;
 }
 
@@ -181,10 +248,13 @@ int main(int argc, char **argv) {
         const gasp::AdminSettings admin = gasp::AdminSettings::load(dataDir);
         if (admin.enabled) {
             const QHostAddress adminBind = admin.bind == "localhost" ? QHostAddress(QHostAddress::LocalHost) : address(admin.bind);
-            // TLS is not implemented yet. Never fall back to plain HTTP for someone who configured it.
-            if (admin.usesTls)
-                std::fprintf(stderr, "gaspd: remote management is off: TLS is configured but not supported yet\n");
-            else if (adminBind.isNull() || !control.listenTcp(adminBind, static_cast<quint16>(admin.port)))
+            QSslConfiguration tls;
+            QString tlsError;
+            // Never fall back to plain HTTP for someone who configured TLS.
+            if (admin.usesTls() && !admin.tls(&tls, &tlsError))
+                std::fprintf(stderr, "gaspd: remote management is off: %s\n", qPrintable(tlsError));
+            else if (adminBind.isNull() || !control.listenTcp(adminBind, static_cast<quint16>(admin.port),
+                                                              admin.usesTls() ? &tls : nullptr))
                 std::fprintf(stderr, "gaspd: remote management failed to start on %s:%d\n", qPrintable(admin.bind), admin.port);
         }
         gasp::Mpris mpris(stations, QDBusConnection::sessionBus());

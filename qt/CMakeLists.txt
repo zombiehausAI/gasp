@@ -70,7 +70,7 @@ if(Qt6Quick_FOUND)
         set_source_files_properties("${f}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
     endforeach()
     qt_add_qml_module(gaspui URI Gasp.Ui VERSION 1.0
-        SOURCES ui/daemon_client.h ui/daemon_client.cpp
+        SOURCES ui/daemon_client.h ui/daemon_client.cpp ui/remotes.h ui/remotes.cpp
         QML_FILES ui/qml/Theme.qml ui/qml/Main.qml ui/qml/Header.qml ui/qml/Board.qml ui/qml/Card.qml
                   ui/qml/VuCard.qml ui/qml/VuDial.qml ui/qml/StreamBar.qml ui/qml/SettingsCard.qml
                   ui/qml/GButton.qml ui/qml/GField.qml
@@ -79,7 +79,7 @@ if(Qt6Quick_FOUND)
                   ui/qml/ParamSlider.qml ui/qml/EqCard.qml ui/qml/ProcessorCard.qml
                   ui/qml/SoundCard.qml ui/qml/PlainText.qml ui/qml/ChatCard.qml ui/qml/RequestsCard.qml
                   ui/qml/MediaCard.qml
-                  ui/qml/AuditionStrip.qml ui/qml/ProfileMenu.qml)
+                  ui/qml/AuditionStrip.qml ui/qml/ProfileMenu.qml ui/qml/RemotesDialog.qml ui/qml/PollCard.qml)
     target_include_directories(gaspui PUBLIC ui)
     target_link_libraries(gaspui PUBLIC Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 

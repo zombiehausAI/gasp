@@ -22,7 +22,7 @@ bool validSetting(const QString &key, const QJsonValue &value) {
         return text(100) && !value.toString().trimmed().isEmpty();
     if (key == "MountPoint") {
         static const QRegularExpression mount(QStringLiteral("^[a-z0-9_-]{1,32}$"));
-        static const QStringList reserved{"api", "assets", "live", "listen", "greenroom", "admin"};
+        static const QStringList reserved{"api", "assets", "live", "listen", "greenroom", "admin", "poll"};
         return text(32) && mount.match(value.toString()).hasMatch() && !reserved.contains(value.toString());
     }
     if (key == "SourceType")

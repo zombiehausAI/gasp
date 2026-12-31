@@ -1,6 +1,7 @@
 #pragma once
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QSslConfiguration>
 #include <QString>
 #include <QStringList>
 
@@ -62,9 +63,17 @@ struct AdminSettings {
     bool enabled = false;
     QString bind = QStringLiteral("127.0.0.1");
     int port = 9697;
-    bool usesTls = false;
+    // 1.x's keys: CertPath is a PKCS#12 file with CertPassword, or a PEM certificate with KeyPath.
+    QString certPath;
+    QString certPassword;
+    QString keyPath;
+    bool usesTls() const { return !certPath.isEmpty(); }
+    bool tls(QSslConfiguration *out, QString *error) const; // loads the certificate and key
     static AdminSettings load(const QString &dataDir);
     bool save(const QString &dataDir) const;
 };
+
+// The SHA-256 of a certificate as people compare it: "AB:CD:...".
+QString fingerprint(const QSslCertificate &certificate);
 
 } // namespace gasp

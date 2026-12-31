@@ -19,6 +19,7 @@ constexpr int kMaxSongs = 5000;
 constexpr int kMaxVotes = 10000; // per song
 constexpr int kMaxBans = 500;
 constexpr int kMaxBuckets = 10000;
+constexpr int kMaxOptions = 6;
 constexpr const char *kReactions[] = {"thumbs_up", "thumbs_down", "heart"};
 constexpr const char *kCounters[] = {"ThumbsUp", "ThumbsDown", "Heart"};
 
@@ -313,6 +314,79 @@ Social::Reply Social::react(const QString &station, const QByteArray &client, co
     return {200, {{"success", true}, {"userReaction", mine.isEmpty() ? QJsonValue() : QJsonValue(mine)}, {"counts", counts(key)}}};
 }
 
+QJsonObject Social::pollJson(const Poll &poll) const {
+    if (poll.id.isEmpty())
+        return {};
+    QJsonArray options;
+    int total = 0;
+    for (int i = 0; i < poll.options.size(); ++i) {
+        options.append(QJsonObject{{"text", poll.options[i]}, {"votes", poll.votes[i]}});
+        total += poll.votes[i];
+    }
+    return {{"id", poll.id}, {"question", poll.question}, {"totalVotes", total}, {"options", options}};
+}
+
+QJsonObject Social::pollEvent(const QString &station) const {
+    const QJsonObject poll = pollJson(rooms_.value(station).poll);
+    if (poll.isEmpty())
+        return {{"type", "poll_ended"}};
+    return {{"type", "poll_update"}, {"poll", poll}};
+}
+
+Social::Reply Social::vote(const QByteArray &client, const QJsonObject &body) {
+    if (banned(client))
+        return refuse(403, "You have been banned.", {{"isBanned", true}});
+    if (!allow(client, 'p', 5, 1000))
+        return refuse(429, "Too many votes");
+    const QString id = body.value("pollId").toString();
+    for (auto room = rooms_.begin(); room != rooms_.end(); ++room) {
+        Poll &poll = room->poll;
+        if (poll.id.isEmpty() || poll.id != id)
+            continue;
+        const int option = body.value("optionIndex").toInt(-1);
+        if (option < 0 || option >= poll.options.size())
+            return refuse(400, "No such option");
+        if (poll.voters.contains(client))
+            return refuse(409, "You have already voted");
+        if (poll.voters.size() >= kMaxVotes)
+            return refuse(429, "The poll is full");
+        poll.voters.insert(client);
+        ++poll.votes[option];
+        emit published(room.key(), pollEvent(room.key()));
+        emit changed(Polls);
+        return {200, {{"success", true}}};
+    }
+    return refuse(404, "That poll has ended");
+}
+
+bool Social::pollAction(const QString &station, const QJsonObject &body, QString *error) {
+    Poll &poll = rooms_[station].poll;
+    if (body.contains("start")) {
+        const QJsonObject start = body.value("start").toObject();
+        Poll next{newId(), clean(start.value("question"), 200), {}, {}, {}};
+        for (const auto &entry : start.value("options").toArray()) {
+            const QString option = clean(entry, 100);
+            if (!option.isEmpty() && next.options.size() < kMaxOptions) {
+                next.options.append(option);
+                next.votes.append(0);
+            }
+        }
+        if (next.question.isEmpty() || next.options.size() < 2) {
+            *error = QStringLiteral("a poll needs a question and two options");
+            return false;
+        }
+        poll = next;
+    } else if (body.value("end").toBool()) {
+        poll = Poll();
+    } else {
+        *error = QStringLiteral("nothing to do");
+        return false;
+    }
+    emit published(station, pollEvent(station));
+    emit changed(Polls);
+    return true;
+}
+
 QJsonArray Social::messages(const QString &station) const {
     QJsonArray out;
     for (const Message &message : rooms_.value(station).chat)
@@ -373,6 +447,8 @@ QJsonArray Social::requests(const QString &station) const {
 QJsonObject Social::manage(const QString &station, Kind kind) const {
     if (kind == Requests)
         return {{"station", station}, {"items", requests(station)}};
+    if (kind == Polls)
+        return {{"station", station}, {"poll", pollJson(rooms_.value(station).poll)}};
     if (kind == History)
         return {{"station", station}, {"items", history(station, kMaxHistory)}, {"reactions", counts(songKey(station))}};
     QJsonArray list;
@@ -409,6 +485,26 @@ bool Social::chatAction(const QString &station, const QJsonObject &body, QString
     } else if (body.value("clear").toBool()) {
         room.chat.clear();
         emit published(station, {{"type", "chat_clear"}});
+    } else if (body.contains("assign")) {
+        // Give whoever sent this message another nickname; their page adopts it.
+        const int at = indexOf(room.chat, body.value("assign").toString());
+        const QString name = clean(body.value("name"), 32);
+        if (at < 0 || room.chat[at].host || name.isEmpty()) {
+            *error = QStringLiteral("a listener message and a nickname are needed");
+            return false;
+        }
+        const QString lower = name.toCaseFolded();
+        const QByteArray client = room.chat[at].client.toLatin1();
+        const auto owner = room.nicknames.constFind(lower);
+        if ((owner != room.nicknames.constEnd() && *owner != client) || lower == hostName().toCaseFolded()) {
+            *error = QStringLiteral("that nickname is taken");
+            return false;
+        }
+        const QString before = room.chat[at].sender;
+        if (room.nicknames.value(before.toCaseFolded()) == client)
+            room.nicknames.remove(before.toCaseFolded());
+        room.nicknames.insert(lower, client);
+        emit published(station, {{"type", "assign_nickname"}, {"target", before}, {"assigned", name}});
     } else if (body.contains("ban")) {
         // Ban whoever sent this message, on every station, and remove what they said here.
         const int at = indexOf(room.chat, body.value("ban").toString());

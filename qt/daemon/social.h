@@ -16,7 +16,7 @@ namespace gasp {
 class Social : public QObject {
     Q_OBJECT
 public:
-    enum Kind { Chat, Requests, History };
+    enum Kind { Chat, Requests, History, Polls };
     static constexpr int kMaxMessages = 100;
     static constexpr int kMaxRequests = 100;
     static constexpr int kMaxHistory = 100;
@@ -39,6 +39,9 @@ public:
     Reply postChat(const QString &station, bool enabled, const QByteArray &client, const QJsonObject &body);
     Reply postRequest(const QString &station, bool enabled, const QByteArray &client, const QJsonObject &body);
     Reply react(const QString &station, const QByteArray &client, const QJsonObject &body);
+    // One vote per listener. The page does not say which station, so the poll's id does.
+    Reply vote(const QByteArray &client, const QJsonObject &body);
+    QJsonObject pollEvent(const QString &station) const; // "poll_update", or "poll_ended"
     QJsonObject chatFor(const QString &station, bool enabled, const QByteArray &client) const;
     QJsonObject reactionsFor(const QString &station, const QByteArray &client) const;
     QJsonObject reactionCounts(const QString &station) const;
@@ -51,6 +54,7 @@ public:
     bool chatAction(const QString &station, const QJsonObject &body, QString *error);
     bool requestAction(const QString &station, const QJsonObject &body, QString *error);
     bool historyAction(const QString &station, const QJsonObject &body, QString *error);
+    bool pollAction(const QString &station, const QJsonObject &body, QString *error); // {start: {question, options}} or {end}
     // A station's chat was switched on or off.
     void announceChat(const QString &station, bool enabled);
     void requestsSwitched(const QString &station);
@@ -69,7 +73,15 @@ private:
     struct Wanted {
         QString id, query, dedication, status, time;
     };
+    struct Poll {
+        QString id, question; // no id: no poll is running
+        QStringList options;
+        QList<int> votes;
+        QSet<QByteArray> voters;
+    };
+    QJsonObject pollJson(const Poll &poll) const;
     struct Room {
+        Poll poll;
         QList<Message> chat;
         QList<Song> played; // newest first
         QList<Wanted> wanted;

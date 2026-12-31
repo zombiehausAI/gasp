@@ -265,6 +265,7 @@ Column {
     // What a queued track is announced as. The file itself is not changed.
     Popup {
         id: retitle
+        focus: true
         property string entry
         function ask(key, title, artist) {
             entry = key

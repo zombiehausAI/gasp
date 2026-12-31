@@ -1,6 +1,7 @@
 // Drives the real UI against a real control server with a test tone.
 #include "control_server.h"
 #include "daemon_client.h"
+#include "remotes.h"
 
 #include <QDir>
 #include <QGuiApplication>
@@ -35,6 +36,64 @@ class TestUi : public QObject {
         return profile.layout().value("columns").toArray().at(index).toVariant().toStringList();
     }
 private slots:
+    void remoteConnectionsPinTheirCertificate() {
+        QTemporaryDir dir;
+        AdminSettings admin;
+        admin.certPath = dir.filePath("cert.pem");
+        admin.keyPath = dir.filePath("key.pem");
+        QCOMPARE(QProcess::execute("openssl", {"req", "-x509", "-newkey", "ec", "-pkeyopt",
+                                               "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=gasp",
+                                               "-keyout", admin.keyPath, "-out", admin.certPath}), 0);
+        QSslConfiguration tls;
+        QString error;
+        QVERIFY2(admin.tls(&tls, &error), qPrintable(error));
+        Profile profile(dir.path());
+        QVERIFY(profile.load(&error));
+        AudioTargets targets;
+        StationManager stations(profile, targets, [](const Capture &) { return std::make_unique<ToneSource>(); });
+        ApiKeys keys(dir.path());
+        Library library(dir.path());
+        Playlists playlists(dir.path(), library);
+        ControlServer control(stations, profile, targets, library, playlists, keys);
+        QVERIFY(control.listenTcp(QHostAddress::LocalHost, 0, &tls));
+        const QString key = keys.create("test", &error);
+        const QString url = QStringLiteral("https://127.0.0.1:%1").arg(control.tcpPort());
+
+        Remotes remotes;
+        remotes.setDataDir(dir.filePath("console"));
+        QCOMPARE(remotes.normalizeUrl("studio.lan"), "http://studio.lan:9697");
+        QVERIFY(remotes.normalizeUrl("ftp://x").isEmpty());
+        QVariantMap entry{{"Name", "Studio"}, {"Url", url}, {"Key", key}};
+        QSignalSpy tested(&remotes, &Remotes::tested);
+        remotes.test(entry, {});
+        QTRY_COMPARE(tested.size(), 1);
+        QVariantMap result = tested.takeFirst().first().toMap();
+        QVERIFY(!result.value("ok").toBool());
+        QCOMPARE(result.value("fingerprint").toString(), fingerprint(tls.localCertificate()));
+
+        DaemonClient untrusting;
+        untrusting.useRemote(QUrl(url), key);
+        QTRY_VERIFY(untrusting.error().contains("not trusted"));
+        QVERIFY(!untrusting.connected());
+
+        entry.insert("TrustedCertSha256", result.value("fingerprint"));
+        remotes.test(entry, {});
+        QTRY_COMPARE(tested.size(), 1);
+        QVERIFY(tested.first().first().toMap().value("ok").toBool());
+        QVERIFY(remotes.save(entry).isEmpty());
+        QVERIFY(!remotes.save(entry).isEmpty()); // the name is taken
+        DaemonClient client;
+        const QVariantMap saved = remotes.find("studio");
+        client.useRemote(QUrl(saved.value("Url").toString()), saved.value("Key").toString(),
+                         saved.value("TrustedCertSha256").toString());
+        QTRY_VERIFY(client.connected());
+        // Moving a connection to another address forgets the certificate.
+        QVariantMap moved = saved;
+        moved.insert("Url", "https://other.lan");
+        QVERIFY(remotes.save(moved).isEmpty());
+        QVERIFY(remotes.find("Studio").value("TrustedCertSha256").toString().isEmpty());
+    }
+
     void connectsBroadcastsAndDragsCards() {
         QTemporaryDir dir;
         Profile profile(dir.path());
@@ -157,6 +216,12 @@ private slots:
         }
         activate("stopAudition");
         QTRY_VERIFY(!client->audition().value("active").toBool());
+        activate("remotes");
+        QTest::qWait(300);
+        if (!shot.isEmpty())
+            window->grabWindow().save(shot + ".remotes.png");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(300);
         activate("profiles");
         QTest::qWait(300);
         if (!shot.isEmpty())
@@ -252,6 +317,18 @@ private slots:
             QTest::qWait(1200);
             window->grabWindow().save(shot + ".chat.png");
         }
+
+        // A poll, launched from its card.
+        QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, "card-polls")));
+        QTRY_VERIFY(find(window->contentItem(), "pollQuestion"));
+        find(window->contentItem(), "pollQuestion")->setProperty("text", "Best?");
+        find(window->contentItem(), "pollFirst")->setProperty("text", "This");
+        find(window->contentItem(), "pollSecond")->setProperty("text", "That");
+        activate("launchPoll");
+        QTRY_COMPARE(client->poll().value("poll").toMap().value("question").toString(), "Best?");
+        activate("endPoll");
+        QTRY_VERIFY(client->poll().value("poll").toMap().isEmpty());
+        activate("emoji");
 
         // Many stations scroll within the bar and keep their place when something changes.
         for (int i = 0; i < 38; ++i)

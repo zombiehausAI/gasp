@@ -62,6 +62,13 @@ Rectangle {
         anchors.rightMargin: 24
         anchors.verticalCenter: parent.verticalCenter
         spacing: 16
+        GButton {
+            objectName: "remotes"
+            anchors.verticalCenter: parent.verticalCenter
+            text: "🖧 Remote"
+            onClicked: remoteDaemons.open()
+            RemotesDialog { id: remoteDaemons }
+        }
         ProfileMenu {
             anchors.verticalCenter: parent.verticalCenter
             client: header.client

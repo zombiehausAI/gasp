@@ -43,14 +43,14 @@
 - **Microphone:** push to talk or push to mute, ducking, gain, low cut and hear-myself.
 - **Sound:** DJ mixer with 3-band and 10-band EQ, broadcast processor and soundboard.
 - **Listeners:** the 1.x web player and direct stream URLs.
-- **Audience:** live chat with bans and blocked nicknames, song requests, reactions and recently played songs.
+- **Audience:** live chat with bans, blocked and assigned nicknames and an emoji picker, polls (one vote each), song requests, reactions and recently played songs.
 - **Now playing:** from the built-in player, or from media players and browsers (MPRIS) for stations capturing an application or the system mix, with play, pause and skip. A station capturing one application only ever shows that application's song.
 - **Console:** cards you can drag, collapse, add and remove; VU meters.
-- **Remote control:** a separate management port that needs an API key.
+- **Remote control:** a separate management port that needs an API key, over TLS, with saved connections in the console (`gasp connect <name>`).
 
 ## Not there yet
 
-A full release, TLS for remote control, profile import and export, Icecast ingest, Opus and FLAC streaming, chat emoji picker and nickname assignment, polls, voice effects, AI DJ, scheduler, relaying, themes and plugins. Cards for these show "Not built yet".
+A full release, profile import and export, Icecast ingest, Opus and FLAC streaming, voice effects, AI DJ, scheduler, relaying, themes and plugins. Cards for these show "Not built yet".
 
 Capturing one application follows a single audio stream, so an application with several (such as a browser) is only partly captured.
 
@@ -107,17 +107,16 @@ On the daemon's machine:
 
 ```bash
 gaspctl key add my-laptop             # prints the key once
+gaspctl admin tls                     # makes a certificate, shows its fingerprint
 gaspctl admin enable --bind 0.0.0.0   # then: gaspctl restart
 ```
 
 On the other machine:
 
-```bash
-GASP_API_KEY=… gasp --url http://studio.lan:9697
-```
+Open **🖧 Remote** in the console, add the address (`https://studio.lan:9697`) and key, press **Test**, compare the fingerprint and trust it. After that **Open** (or `gasp connect <name>`) manages that daemon in its own window.
 
 > [!WARNING]
-> There is no TLS yet, so the key and everything else crosses the network unencrypted. Use it only on a network you trust, or through a VPN or SSH tunnel. Management is off unless you enable it.
+> Turn TLS on (`gaspctl admin tls`, then restart) before reaching a daemon over a network: without it the API key and everything else crosses unencrypted. `gaspctl admin status` shows the certificate fingerprint to compare when the console asks you to trust it. Management is off unless you enable it.
 
 ## How it works
 
