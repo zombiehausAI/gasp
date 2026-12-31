@@ -31,6 +31,9 @@ class DaemonClient : public QObject {
     Q_PROPERTY(QStringList playlists READ playlists NOTIFY playlistsChanged)
     Q_PROPERTY(QVariantMap mic READ mic NOTIFY micChanged)
     Q_PROPERTY(double micLevel READ micLevel NOTIFY levelsChanged)
+    Q_PROPERTY(QVariantList reduction READ reduction NOTIFY levelsChanged)
+    Q_PROPERTY(QVariantMap eq READ eq NOTIFY eqChanged)
+    Q_PROPERTY(QVariantMap processor READ processor NOTIFY processorChanged)
 public:
     explicit DaemonClient(QObject *parent = nullptr);
     ~DaemonClient() override;
@@ -52,6 +55,9 @@ public:
     QStringList playlists() const { return playlists_; }
     QVariantMap mic() const { return mic_; }
     double micLevel() const { return micLevel_; }
+    QVariantList reduction() const { return reduction_; }
+    QVariantMap eq() const { return eq_; }
+    QVariantMap processor() const { return processor_; }
     // Any control API operation. `done` receives the reply object; failures show in `error`.
     Q_INVOKABLE void call(const QString &method, const QString &path, const QVariantMap &query,
                           const QVariantMap &body, const QJSValue &done = {});
@@ -79,6 +85,8 @@ signals:
     void libraryChanged();
     void playlistsChanged();
     void micChanged();
+    void eqChanged();
+    void processorChanged();
 private:
     QNetworkRequest request(const QString &path) const;
     void send(const QByteArray &method, const QString &path, const QByteArray &body = {});
@@ -94,7 +102,8 @@ private:
     QUrl base_;
     QByteArray key_;
     bool connected_ = false;
-    QVariantMap state_, profile_, targets_, player_, library_, mic_;
+    QVariantMap state_, profile_, targets_, player_, library_, mic_, eq_, processor_;
+    QVariantList reduction_;
     QVariantList columns_;
     QStringList collapsed_, playlists_;
     double left_ = 0, right_ = 0, micLevel_ = 0;

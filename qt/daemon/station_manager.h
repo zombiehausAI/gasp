@@ -17,6 +17,7 @@ public:
     StationManager(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent = nullptr);
 
     Microphone &microphone() { return microphone_; }
+    Sound &sound() { return sound_; }
     const QList<Station *> &all() const { return stations_; }
     Station *primary() const;
     Station *active() const;
@@ -44,6 +45,7 @@ private:
     AudioTargets &targets_;
     SourceFactory factory_;
     Microphone microphone_;
+    Sound sound_;
     QList<Station *> stations_;
     QString activeId_;
 };

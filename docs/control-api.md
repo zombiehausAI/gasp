@@ -35,10 +35,12 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | POST `/v1/playlists` | `action` (`load`, `merge`, `save`, `rename`, `duplicate`, `delete`), `name`; `station` for the first three; `to` for rename; `overwrite` for save | `{playlists}` |
 | GET `/v1/mic` | | `{live, mode, monitor, device, gain, lowCut, problem}` |
 | POST `/v1/mic` | `action` (`tap` toggles the latch or mute; `down`, `up` for holding), and/or `mode` (`PushToTalk`, `PushToMute`), `monitor`, `device`, `gain` (dB, ±12), `lowCut` | As above. A `down` not repeated within 2 s is released |
+| GET, PATCH `/v1/eq` | Profile `DjEq` keys (e.g. `LowGainDb`, `LowKill`, `Bands10Db`, `MasterGainDb`), or `{preset}` | Settings, `presets` and a 48-point `curve` |
+| GET, PATCH `/v1/processor` | `enabled`, `preset`, `drive`, `target`, `ceiling`, `width` | Settings |
 | GET, PUT `/v1/layout` | `{columns, collapsed}` | Card layout, stored in the profile |
 | GET `/v1/profile` | | Editable settings, named as in the profile file |
 | PATCH `/v1/profile` | Any subset | Applied together or not at all |
-| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `library`, `playlists` and `player` (active station, at most 5 a second) on change, `levels` 20 times a second |
+| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `eq`, `processor`, `library`, `playlists` and `player` (active station, at most 5 a second) on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |
 
 Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`
 (why a live station is silent or cannot start) and its `SourceType`, `TargetProcessName`,
@@ -46,6 +48,6 @@ Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listener
 
 ## To add
 
-Audio routing, EQ and processing, chat, requests,
+Audio routing, chat, requests,
 history, reactions, polls, scheduler, AI DJ, relay, themes, assets and remote file browsing, plugins,
 profiles, updates. The operations each screen needs are listed in `docs/ui-inventory/`.

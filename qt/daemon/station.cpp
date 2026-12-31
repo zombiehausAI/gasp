@@ -193,36 +193,39 @@ void Station::addMic(const QByteArray &frames) {
 }
 
 void Station::deliver(QByteArray pcm) {
+    const qsizetype count = pcm.size() / 2;
+    auto *samples = reinterpret_cast<qint16 *>(pcm.data());
+    // Floating point from here to the encoder, so no stage clips what a later one turns down.
+    buffer_.resize(count);
+    for (qsizetype i = 0; i < count; ++i)
+        buffer_[i] = samples[i] / 32768.0f;
+    dsp_.programme(buffer_.data(), count / 2);
+
     const double volume = std::clamp(config_.value("AppStreamVolume").toInt(100), 0, 150) / 100.0;
-    // Left bit-exact unless there is something to change.
     if (onMic_ || duck_ < 0.999 || volume != 1 || !mic_.isEmpty()) {
         static const double attack = std::exp(-1.0 / (0.150 * kSampleRate));
         static const double release = std::exp(-1.0 / (0.350 * kSampleRate));
         const double target = onMic_ ? std::pow(10.0, -14.0 / 20) : 1.0;
-        auto *samples = reinterpret_cast<qint16 *>(pcm.data());
         const auto *voice = reinterpret_cast<const qint16 *>(mic_.constData());
-        const qsizetype count = pcm.size() / 2, voiced = std::min(count, mic_.size() / 2);
+        const qsizetype voiced = std::min(count, mic_.size() / 2);
         for (qsizetype i = 0; i < count; ++i) {
             if (i % 2 == 0) {
                 const double k = duck_ > target ? attack : release;
                 duck_ = k * duck_ + (1 - k) * target;
             }
-            double value = samples[i] * duck_ * volume + (i < voiced ? voice[i] : 0);
-            // Soft knee near full scale instead of hard clipping.
-            const double over = std::abs(value) - 29000;
-            if (over > 0)
-                value = std::copysign(29000 + 3767 * std::tanh(over / 3767), value);
-            samples[i] = qint16(value);
+            buffer_[i] = float(buffer_[i] * duck_ * volume) + (i < voiced ? voice[i] / 32768.0f : 0.0f);
         }
         mic_.remove(0, voiced * 2);
     }
-    encoder_.write(pcm);
-    const auto *samples = reinterpret_cast<const qint16 *>(pcm.constData());
+    dsp_.master(buffer_.data(), count / 2);
+
     int left = 0, right = 0;
-    for (qsizetype i = 0; i + 1 < pcm.size() / 2; i += 2) {
-        left = std::max(left, std::abs(int(samples[i])));
-        right = std::max(right, std::abs(int(samples[i + 1])));
+    for (qsizetype i = 0; i < count; ++i) {
+        samples[i] = qint16(std::clamp(buffer_[i] * 32768.0f, -32768.0f, 32767.0f));
+        int &peak = i % 2 ? right : left;
+        peak = std::max(peak, std::abs(int(samples[i])));
     }
+    encoder_.write(pcm);
     left_ = left / 32768.0;
     right_ = right / 32768.0;
 }

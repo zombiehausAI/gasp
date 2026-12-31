@@ -180,7 +180,14 @@ void DaemonClient::take(const QString &kind, const QByteArray &json) {
         right_ = object.value("right").toDouble();
         listeners_ = object.value("listeners").toInt();
         micLevel_ = object.value("mic").toDouble();
+        reduction_ = object.value("reduction").toArray().toVariantList();
         emit levelsChanged();
+    } else if (kind == "eq") {
+        eq_ = object.toVariantMap();
+        emit eqChanged();
+    } else if (kind == "processor") {
+        processor_ = object.toVariantMap();
+        emit processorChanged();
     } else if (kind == "mic") {
         mic_ = object.toVariantMap();
         emit micChanged();

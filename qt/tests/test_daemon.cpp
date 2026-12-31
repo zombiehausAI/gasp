@@ -410,6 +410,56 @@ private slots:
         QTRY_COMPARE(f.station.levelLeft(), 0.0);
     }
 
+    void eqAndProcessorShapeTheSoundAndAreSaved() {
+        const auto tone = [](Dsp &dsp, double frequency, double amplitude) {
+            std::vector<float> samples(44100 * 2);
+            for (int i = 0; i < 44100; ++i)
+                samples[2 * i] = samples[2 * i + 1] = float(amplitude * std::sin(2 * M_PI * frequency * i / 44100));
+            dsp.programme(samples.data(), 44100);
+            dsp.master(samples.data(), 44100);
+            double peak = 0;
+            for (int i = 44100; i < 88200; ++i) // the second half, once the filters have settled
+                peak = std::max(peak, std::abs(double(samples[i])));
+            return peak;
+        };
+        Fixture f;
+        Sound &sound = f.stations.sound();
+        QString error;
+        Dsp flat;
+        flat.configure(sound.eq(), sound.processor());
+        QVERIFY(std::abs(tone(flat, 100, 0.5) - 0.5) < 0.001); // untouched when everything is flat
+        QVERIFY(tone(flat, 100, 1.0) < 1.0);                    // but peaks are still limited
+
+        QVERIFY(sound.setEq({{"LowKill", true}}, &error));
+        Dsp killed;
+        killed.configure(sound.eq(), sound.processor());
+        QVERIFY(tone(killed, 50, 0.5) < 0.02);
+        QVERIFY(std::abs(tone(killed, 5000, 0.5) - 0.5) < 0.05);
+        QVERIFY(sound.describeEq().value("curve").toArray().first().toDouble() <= -29);
+
+        QVERIFY(sound.setEq({{"LowGainDb", -3}}, &error)); // moving the fader releases the kill
+        QVERIFY(!sound.eq().value("LowKill").toBool());
+        QVERIFY(sound.setEq({{"preset", "Lofi Lounge"}}, &error));
+        QCOMPARE(sound.eq().value("HighGainDb").toDouble(), -5.0);
+        QVERIFY(!sound.setEq({{"MidGainDb", 3}, {"MasterGainDb", 99}}, &error));
+        QCOMPARE(sound.eq().value("MidGainDb").toDouble(), -1.0); // nothing half applied
+
+        QVERIFY(sound.setProcessor({{"preset", "ClubPunchBass"}, {"enabled", true}}, &error));
+        Dsp processed;
+        processed.configure(sound.eq(), sound.processor());
+        QVERIFY(tone(processed, 1000, 1.0) <= std::pow(10, -0.2 / 20) + 0.001); // under the ceiling
+        QVERIFY(processed.reduction()[0] <= 0 && processed.reduction()[2] < 0);
+
+        // Saved, and a microphone change does not undo it.
+        QVERIFY(f.stations.microphone().configure({{"gain", 3.0}}, &error));
+        Profile reread(f.dir.path());
+        QVERIFY(reread.load(&error));
+        Sound again(reread);
+        QCOMPARE(again.eq().value("ActivePreset").toString(), "Lofi Lounge");
+        QCOMPARE(again.eq().value("MicGainDb").toDouble(), 3.0);
+        QCOMPARE(again.processor().value("preset").toString(), "ClubPunchBass");
+    }
+
     void onlyOneEngine() {
         QTemporaryDir dir;
         InstanceLock first(dir.path());

@@ -4,11 +4,13 @@
 #include "capture.h"
 #include "encoder.h"
 #include "player.h"
+#include "sound.h"
 
 #include <QElapsedTimer>
 #include <QJsonObject>
 
 #include <memory>
+#include <vector>
 
 namespace gasp {
 
@@ -47,6 +49,7 @@ public:
     // While on mic the programme is ducked and the microphone's audio is mixed over it.
     void setOnMic(bool on);
     void addMic(const QByteArray &frames);
+    Dsp &dsp() { return dsp_; }
     const Capture &capture() const { return capture_; }
     QString problem() const { return problem_; }
     // Peak level 0..1 of the latest captured audio; zero when off air.
@@ -74,6 +77,8 @@ private:
     QElapsedTimer sinceAudio_;
     QString problem_;
     QByteArray mic_;
+    Dsp dsp_;
+    std::vector<float> buffer_;
     bool onMic_ = false;
     double duck_ = 1;
     qint64 filled_ = 0; // bytes of silence sent since the source went quiet

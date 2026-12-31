@@ -48,7 +48,7 @@ const char *const kMirrored[] = {"StationName", "PageTitle", "HostName", "GenreT
 
 StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent)
     : QObject(parent), profile_(profile), targets_(targets), factory_(std::move(factory)),
-      microphone_(profile, targets, factory_) {
+      microphone_(profile, targets, factory_), sound_(profile) {
     QList<QJsonObject> saved;
     for (const auto &value : profile_.stations())
         saved.append(value.toObject());
@@ -95,6 +95,12 @@ StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFa
     connect(&microphone_, &Microphone::pcm, this, [this](const QByteArray &frames) { active()->addMic(frames); });
     connect(&microphone_, &Microphone::changed, this, &StationManager::routeMicrophone);
     connect(this, &StationManager::changed, this, &StationManager::routeMicrophone);
+    connect(&sound_, &Sound::changed, this, [this] {
+        for (Station *station : std::as_const(stations_))
+            station->dsp().configure(sound_.eq(), sound_.processor());
+    });
+    // The mic's gain and low cut are saved inside the EQ settings.
+    connect(&microphone_, &Microphone::changed, &sound_, &Sound::reload);
     microphone_.monitor().setOpen(profile_.value("MicMonitoring").toBool());
 }
 
@@ -107,6 +113,7 @@ void StationManager::routeMicrophone() {
 Station *StationManager::create(const QJsonObject &config) {
     auto *station = new Station(config, factory_, this);
     station->retune(targets_.current());
+    station->dsp().configure(sound_.eq(), sound_.processor());
     connect(station, &Station::changed, this, &StationManager::changed);
     connect(&station->hub(), &BroadcastHub::liveChanged, this, &StationManager::changed);
     return station;

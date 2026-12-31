@@ -177,6 +177,22 @@ private slots:
         QTest::mouseRelease(window, Qt::LeftButton, {}, centre(talk));
         QTRY_VERIFY(!stations.microphone().live());
 
+        // The EQ and processor cards reach the daemon.
+        QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, "card-dj-eq")));
+        QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, "card-audio-processor")));
+        QTRY_VERIFY(find(window->contentItem(), "processorOn"));
+        QTRY_COMPARE(client->eq().value("curve").toList().size(), 48);
+        activate("processorOn");
+        QTRY_VERIFY(stations.sound().processor().value("enabled").toBool());
+        QTRY_COMPARE(find(window->contentItem(), "processorOn")->property("text").toString(), "Active");
+        QVERIFY(stations.sound().setEq({{"preset", "Club / EDM Bass"}}, &error));
+        QTRY_COMPARE(client->eq().value("ActivePreset").toString(), "Club / EDM Bass");
+        if (!shot.isEmpty()) {
+            window->resize(1400, 2200);
+            QTest::qWait(1200);
+            window->grabWindow().save(shot + ".eq.png");
+        }
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 };

@@ -125,6 +125,18 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
             return;
         }
         ok(mic.status());
+    } else if (path == "/v1/eq" && get) {
+        ok(stations_.sound().describeEq());
+    } else if (path == "/v1/eq" && request.method == "PATCH") {
+        QString reason;
+        stations_.sound().setEq(QJsonDocument::fromJson(request.body).object(), &reason)
+            ? ok(stations_.sound().describeEq()) : error(400, reason);
+    } else if (path == "/v1/processor" && get) {
+        ok(stations_.sound().processor());
+    } else if (path == "/v1/processor" && request.method == "PATCH") {
+        QString reason;
+        stations_.sound().setProcessor(QJsonDocument::fromJson(request.body).object(), &reason)
+            ? ok(stations_.sound().processor()) : error(400, reason);
     } else if (path == "/v1/audio/targets" && get) {
         ok(targets_.current());
     } else if (path == "/v1/stations" && post) {
@@ -429,6 +441,12 @@ void ControlServer::events(QIODevice *socket) {
     send("mic", stations_.microphone().status());
     connect(&stations_.microphone(), &Microphone::changed, socket,
             [this, send] { send("mic", stations_.microphone().status()); });
+    send("eq", stations_.sound().describeEq());
+    send("processor", stations_.sound().processor());
+    connect(&stations_.sound(), &Sound::changed, socket, [this, send] {
+        send("eq", stations_.sound().describeEq());
+        send("processor", stations_.sound().processor());
+    });
     send("library", library_.status());
     send("playlists", playlistNames());
     connect(&playlists_, &Playlists::changed, socket, [this, send] { send("playlists", playlistNames()); });
@@ -449,8 +467,12 @@ void ControlServer::events(QIODevice *socket) {
     auto *meters = new QTimer(socket); // 20 per second, as the 1.x meters
     connect(meters, &QTimer::timeout, socket, [this, send] {
         Station *active = stations_.active();
+        QJsonArray reduction;
+        for (const double db : active->dsp().reduction())
+            reduction.append(active->live() ? db : 0.0);
         send("levels", {{"left", active->levelLeft()}, {"right", active->levelRight()},
-                        {"listeners", active->hub().listeners()}, {"mic", stations_.microphone().level()}});
+                        {"listeners", active->hub().listeners()}, {"mic", stations_.microphone().level()},
+                        {"reduction", reduction}});
     });
     meters->start(50);
 }
