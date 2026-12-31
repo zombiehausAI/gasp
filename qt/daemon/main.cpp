@@ -106,11 +106,7 @@ int main(int argc, char **argv) {
         {"data-dir", "Data directory.", "dir", qEnvironmentVariable("GASP_DATA_DIR", QDir::homePath() + "/.gasp")},
         {"control-socket", "Unix socket for the local UI.", "path",
          QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/gasp/control.sock"},
-        {"sink", "Capture the monitor of this sink (default: the default output).", "name"},
-        {"source", "Capture this input source instead of a sink monitor.", "name"},
-        {"tone", "Broadcast a test tone instead of capturing."},
-        {"bitrate", "MP3 bitrate in kbit/s (default: the profile's).", "kbps"},
-        {"name", "Station name (default: the profile's).", "name"},
+        {"tone", "Replace every capture with a test tone."},
     });
     cli.process(app);
 
@@ -128,33 +124,40 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    bool portOk = true, bitrateOk = true;
+    bool portOk = true;
     const uint port = cli.isSet("port") ? cli.value("port").toUInt(&portOk) : uint(profile.number("Port", 9696));
-    const int bitrate = cli.isSet("bitrate") ? cli.value("bitrate").toInt(&bitrateOk) : profile.number("Bitrate", 128);
     const auto address = [](const QString &text) {
         return text == "0.0.0.0" ? QHostAddress(QHostAddress::Any) : QHostAddress(text);
     };
     const QHostAddress bind = address(cli.value("bind"));
-    if (!portOk || port > 65535 || !bitrateOk || bitrate < 32 || bitrate > 320 || bind.isNull()) {
-        std::fprintf(stderr, "gaspd: invalid port, bitrate or bind address\n");
+    if (!portOk || port > 65535 || bind.isNull()) {
+        std::fprintf(stderr, "gaspd: invalid port or bind address\n");
         return 2;
     }
 
-    std::unique_ptr<gasp::AudioSource> source;
-    if (cli.isSet("tone"))
-        source = std::make_unique<gasp::ToneSource>();
-    else if (cli.isSet("source"))
-        source = std::make_unique<gasp::PipeWireSource>(cli.value("source"), false);
-    else
-        source = std::make_unique<gasp::PipeWireSource>(cli.value("sink"), true);
-
-    gasp::StationInfo info = gasp::StationInfo::from(profile);
-    if (cli.isSet("name"))
-        info.name = cli.value("name");
-    gasp::Station station(info, std::move(source), bitrate);
-    gasp::HttpServer server(station);
+    const bool tone = cli.isSet("tone");
+    const gasp::SourceFactory factory = [tone](const gasp::Capture &capture) -> std::unique_ptr<gasp::AudioSource> {
+        if (tone)
+            return std::make_unique<gasp::ToneSource>();
+        return std::make_unique<gasp::PipeWireSource>(capture.target, capture.kind != gasp::Capture::Source
+                                                                          && capture.kind != gasp::Capture::App);
+    };
+    gasp::AudioTargets targets;
+    gasp::StationManager stations(profile, targets, factory);
+    gasp::HttpServer server(stations, profile);
     gasp::ApiKeys keys(dataDir);
-    gasp::ControlServer control(station, profile, keys);
+    gasp::Library library(dataDir);
+    if (!library.open(&error)) {
+        std::fprintf(stderr, "gaspd: %s\n", qPrintable(error));
+        return 1;
+    }
+    gasp::Playlists playlists(dataDir, library);
+    gasp::ControlServer control(stations, profile, targets, library, playlists, keys);
+    if (!server.listen(bind, static_cast<quint16>(port))) {
+        std::fprintf(stderr, "gaspd: cannot listen on port %u\n", port);
+        return 1;
+    }
+    control.setListenerPort(server.port());
     if (!control.listenLocal(cli.value("control-socket"))) {
         std::fprintf(stderr, "gaspd: cannot create the control socket %s\n", qPrintable(cli.value("control-socket")));
         return 1;
@@ -168,23 +171,18 @@ int main(int argc, char **argv) {
         else if (adminBind.isNull() || !control.listenTcp(adminBind, static_cast<quint16>(admin.port)))
             std::fprintf(stderr, "gaspd: remote management failed to start on %s:%d\n", qPrintable(admin.bind), admin.port);
     }
-    if (!server.listen(bind, static_cast<quint16>(port))) {
-        std::fprintf(stderr, "gaspd: cannot listen on port %u\n", port);
-        return 1;
-    }
-    if (!station.start(&error)) {
-        std::fprintf(stderr, "gaspd: %s\n", qPrintable(error));
-        return 1;
-    }
+    targets.watch();
+    stations.startAll();
 
     const int fd = signalfd(-1, &stopSignals, SFD_CLOEXEC);
     QSocketNotifier stop(fd, QSocketNotifier::Read);
     QObject::connect(&stop, &QSocketNotifier::activated, &app, &QCoreApplication::quit);
 
-    std::printf("gaspd %s: listening on port %u, live on /%s\n", GASP_VERSION, server.port(), qPrintable(info.mount));
+    std::printf("gaspd %s: listening on port %u\n", GASP_VERSION, server.port());
     std::fflush(stdout);
     const int code = app.exec();
-    station.stop();
+    for (gasp::Station *station : stations.all())
+        station->stop();
     close(fd);
     return code;
 }

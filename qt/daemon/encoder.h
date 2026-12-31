@@ -8,17 +8,20 @@
 
 namespace gasp {
 
-// PCM in, MP3 out, through an FFmpeg process. Restarts FFmpeg if it dies or stops producing.
-class Mp3Encoder : public QObject {
+enum class Format { Mp3, Aac };
+
+// PCM in, compressed audio out, through an FFmpeg process. Restarts FFmpeg if it dies or stalls.
+class Encoder : public QObject {
     Q_OBJECT
 public:
-    explicit Mp3Encoder(int bitrateKbps, QObject *parent = nullptr);
-    ~Mp3Encoder() override;
+    explicit Encoder(QObject *parent = nullptr);
+    ~Encoder() override;
     bool start(QString *error);
     void stop();
     void write(const QByteArray &pcm);
+    void configure(Format format, int bitrateKbps); // applies at the next start()
+    Format format() const { return format_; }
     int bitrate() const { return bitrate_; }
-    void setBitrate(int kbps) { bitrate_ = kbps; } // applies at the next start()
     int restarts() const { return restarts_; }
     qint64 processId() const { return process_ ? process_->processId() : 0; }
 signals:
@@ -32,7 +35,8 @@ private:
     QTimer watchdog_;
     QElapsedTimer sinceInput_;
     QElapsedTimer sinceOutput_;
-    int bitrate_;
+    Format format_ = Format::Mp3;
+    int bitrate_ = 128;
     int restarts_ = 0;
 };
 

@@ -1,7 +1,8 @@
 #pragma once
 #include "http.h"
-#include "station.h"
-#include "store.h"
+#include "library.h"
+#include "playlists.h"
+#include "station_manager.h"
 
 #include <QLocalServer>
 #include <QTcpServer>
@@ -13,16 +14,28 @@ namespace gasp {
 class ControlServer : public QObject {
     Q_OBJECT
 public:
-    ControlServer(Station &station, Profile &profile, ApiKeys &keys, QObject *parent = nullptr);
+    ControlServer(StationManager &stations, Profile &profile, AudioTargets &targets, Library &library,
+                  Playlists &playlists, ApiKeys &keys, QObject *parent = nullptr);
+    void setListenerPort(quint16 port) { listenerPort_ = port; }
     bool listenLocal(const QString &socketPath);
     bool listenTcp(const QHostAddress &address, quint16 port);
     quint16 tcpPort() const { return tcp_.serverPort(); }
 private:
     void handle(QIODevice *socket, const http::Request &request, bool trusted);
     void events(QIODevice *socket);
+    void station(QIODevice *socket, const http::Request &request);
+    void libraryRoutes(QIODevice *socket, const http::Request &request);
+    void playlistRoutes(QIODevice *socket, const http::Request &request);
+    QJsonObject playlistNames() const;
+    QJsonObject playerState() const;
+    Q_SIGNAL void layoutChanged();
     QJsonObject state() const;
-    Station &station_;
+    StationManager &stations_;
     Profile &profile_;
+    AudioTargets &targets_;
+    Library &library_;
+    Playlists &playlists_;
+    quint16 listenerPort_ = 0;
     ApiKeys &keys_;
     QLocalServer local_;
     QTcpServer tcp_;

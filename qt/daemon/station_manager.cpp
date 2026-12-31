@@ -1,0 +1,275 @@
+#include "station_manager.h"
+
+#include <QDebug>
+#include <QJsonArray>
+#include <QRegularExpression>
+#include <QUuid>
+
+namespace gasp {
+
+namespace {
+
+QString cleanMount(QString mount) {
+    mount = mount.trimmed().toLower();
+    while (mount.startsWith('/'))
+        mount.remove(0, 1);
+    return mount;
+}
+
+bool validSetting(const QString &key, const QJsonValue &value) {
+    const auto text = [&](int max) { return value.isString() && value.toString().size() <= max; };
+    if (key == "Name")
+        return text(100) && !value.toString().trimmed().isEmpty();
+    if (key == "MountPoint") {
+        static const QRegularExpression mount(QStringLiteral("^[a-z0-9_-]{1,32}$"));
+        static const QStringList reserved{"api", "assets", "live", "listen", "greenroom", "admin"};
+        return text(32) && mount.match(value.toString()).hasMatch() && !reserved.contains(value.toString());
+    }
+    if (key == "SourceType")
+        return value.toInt(-1) >= 0 && value.toInt(-1) <= 4;
+    if (key == "TargetProcessName" || key == "CaptureDeviceId")
+        return text(256);
+    if (key == "AudioFormat")
+        return value == "Mp3" || value == "Aac";
+    if (key == "Bitrate")
+        return value.toInt(-1) >= 32 && value.toInt(-1) <= 320;
+    if (key == "ShowOnMainPage")
+        return value.isBool();
+    if (key == "StationName" || key == "PageTitle" || key == "HostName" || key == "GenreTag")
+        return text(200);
+    return false;
+}
+
+const char *const kMirrored[] = {"StationName", "PageTitle", "HostName", "GenreTag", "AudioFormat", "Bitrate"};
+
+} // namespace
+
+StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent)
+    : QObject(parent), profile_(profile), targets_(targets), factory_(std::move(factory)) {
+    QList<QJsonObject> saved;
+    for (const auto &value : profile_.stations())
+        saved.append(value.toObject());
+    if (saved.isEmpty()) {
+        // As 1.x creates it from the single-station settings.
+        saved.append({{"Id", "default-station"},
+                      {"Name", profile_.text("StationName", "Main Broadcast")},
+                      {"MountPoint", cleanMount(profile_.text("StreamMountPoint", "stream"))},
+                      {"SourceType", int(profile_.number("TargetProcessId", 0) != 0 ? SourceType::App : SourceType::SystemMix)},
+                      {"TargetProcessName", profile_.text("TargetProcessName", "")},
+                      {"CaptureDeviceId", profile_.text("CaptureDeviceId", "")},
+                      {"IsPrimary", true},
+                      {"ShowOnMainPage", true}});
+    }
+    qsizetype primary = 0;
+    for (qsizetype i = 0; i < saved.size(); ++i) {
+        if (saved[i].value("IsPrimary").toBool()) {
+            primary = i;
+            break;
+        }
+    }
+    for (qsizetype i = 0; i < saved.size(); ++i) {
+        QJsonObject config = saved[i];
+        config.insert("IsPrimary", i == primary);
+        if (config.value("Id").toString().isEmpty())
+            config.insert("Id", QUuid::createUuid().toString(QUuid::Id128));
+        if (i == primary) {
+            // The primary station follows the profile's top-level settings.
+            for (const char *key : kMirrored) {
+                const QString name = QLatin1String(key);
+                if (name == "Bitrate")
+                    config.insert(name, profile_.number(name, 128));
+                else
+                    config.insert(name, profile_.text(name, config.value(name).toString(name == "AudioFormat" ? "Mp3" : "")));
+            }
+        }
+        stations_.append(create(config));
+    }
+    activeId_ = byId(profile_.activeStationId()) ? profile_.activeStationId() : stations_.first()->id();
+    connect(&targets_, &AudioTargets::changed, this, [this] {
+        for (Station *station : std::as_const(stations_))
+            station->retune(targets_.current());
+    });
+}
+
+Station *StationManager::create(const QJsonObject &config) {
+    auto *station = new Station(config, factory_, this);
+    station->retune(targets_.current());
+    connect(station, &Station::changed, this, &StationManager::changed);
+    connect(&station->hub(), &BroadcastHub::liveChanged, this, &StationManager::changed);
+    return station;
+}
+
+Station *StationManager::primary() const {
+    for (Station *station : stations_)
+        if (station->primary())
+            return station;
+    return stations_.first();
+}
+
+Station *StationManager::active() const {
+    Station *station = byId(activeId_);
+    return station ? station : primary();
+}
+
+Station *StationManager::byId(const QString &id) const {
+    for (Station *station : stations_)
+        if (station->id() == id)
+            return station;
+    return nullptr;
+}
+
+Station *StationManager::byMountOrId(const QString &name) const {
+    for (Station *station : stations_)
+        if (station->mount().compare(name, Qt::CaseInsensitive) == 0)
+            return station;
+    return byId(name);
+}
+
+QList<QJsonObject> StationManager::configs() const {
+    QList<QJsonObject> out;
+    for (const Station *station : stations_)
+        out.append(station->config());
+    return out;
+}
+
+bool StationManager::save(const QList<QJsonObject> &configs, const QString &activeId, QString *error) {
+    QJsonArray array;
+    QJsonObject mirrored;
+    for (const QJsonObject &config : configs) {
+        array.append(config);
+        if (config.value("IsPrimary").toBool()) {
+            for (const char *key : kMirrored)
+                if (config.contains(QLatin1String(key)))
+                    mirrored.insert(QLatin1String(key), config.value(QLatin1String(key)));
+            mirrored.insert("StreamMountPoint", config.value("MountPoint"));
+        }
+    }
+    return profile_.saveStations(array, activeId, mirrored, error);
+}
+
+bool StationManager::select(const QString &id, QString *error) {
+    if (!byId(id)) {
+        *error = QStringLiteral("no such station");
+        return false;
+    }
+    if (!save(configs(), id, error))
+        return false;
+    activeId_ = id;
+    emit changed();
+    return true;
+}
+
+Station *StationManager::add(QString *error) {
+    if (stations_.size() >= kMaxStations) {
+        *error = QStringLiteral("no more stations can be added");
+        return nullptr;
+    }
+    int number = int(stations_.size()) + 1;
+    while (byMountOrId("station" + QString::number(number)))
+        ++number;
+    const QJsonObject config{{"Id", QUuid::createUuid().toString(QUuid::Id128)},
+                             {"Name", "Station " + QString::number(number)},
+                             {"MountPoint", "station" + QString::number(number)},
+                             {"SourceType", int(SourceType::Player)}, // nothing is captured until chosen
+                             {"AudioFormat", "Mp3"},
+                             {"Bitrate", 128},
+                             {"IsPrimary", false}};
+    QList<QJsonObject> next = configs();
+    next.append(config);
+    if (!save(next, config.value("Id").toString(), error))
+        return nullptr;
+    Station *station = create(config);
+    stations_.append(station);
+    activeId_ = station->id();
+    emit added(station);
+    emit changed();
+    return station;
+}
+
+bool StationManager::update(const QString &id, const QJsonObject &changes, QString *error) {
+    Station *station = byId(id);
+    if (!station) {
+        *error = QStringLiteral("no such station");
+        return false;
+    }
+    QJsonObject config = station->config();
+    for (auto it = changes.begin(); it != changes.end(); ++it) {
+        if (!validSetting(it.key(), it.value())) {
+            *error = QStringLiteral("invalid or read-only setting: ") + it.key();
+            return false;
+        }
+        config.insert(it.key(), it.value());
+    }
+    if (changes.contains("MountPoint")) {
+        const QString mount = changes.value("MountPoint").toString();
+        for (const Station *other : std::as_const(stations_)) {
+            // /stream is an alias for the primary station's audio.
+            if (other != station && (other->mount() == mount || (mount == "stream" && !station->primary()))) {
+                *error = QStringLiteral("that mount point is already in use");
+                return false;
+            }
+        }
+    }
+    QList<QJsonObject> next = configs();
+    next[stations_.indexOf(station)] = config;
+    if (!save(next, activeId_, error))
+        return false;
+    station->configure(config);
+    return true;
+}
+
+bool StationManager::remove(const QString &id, QString *error) {
+    Station *station = byId(id);
+    if (!station || station->primary()) {
+        *error = station ? QStringLiteral("the primary station cannot be removed") : QStringLiteral("no such station");
+        return false;
+    }
+    QList<QJsonObject> next = configs();
+    next.removeAt(stations_.indexOf(station));
+    const QString activeId = activeId_ == id ? primary()->id() : activeId_;
+    if (!save(next, activeId, error))
+        return false;
+    station->stop();
+    stations_.removeOne(station);
+    activeId_ = activeId;
+    station->deleteLater();
+    emit changed();
+    return true;
+}
+
+bool StationManager::updateProfile(const QJsonObject &changes, QString *error) {
+    if (!profile_.apply(changes, error))
+        return false;
+    Station *station = primary();
+    QJsonObject config = station->config();
+    for (const char *key : kMirrored)
+        if (changes.contains(QLatin1String(key)))
+            config.insert(QLatin1String(key), changes.value(QLatin1String(key)));
+    station->configure(config);
+    return save(configs(), activeId_, error);
+}
+
+void StationManager::startAll() {
+    for (Station *station : std::as_const(stations_)) {
+        QString error;
+        if (!station->start(&error))
+            qWarning().noquote() << station->name() + ": not started:" << error;
+    }
+}
+
+QJsonObject StationManager::describe(const Station &station) const {
+    return {{"id", station.id()},
+            {"name", station.name()},
+            {"mount", station.mount()},
+            {"primary", station.primary()},
+            {"live", station.live()},
+            {"listeners", const_cast<Station &>(station).hub().listeners()},
+            {"problem", station.problem()},
+            {"SourceType", int(station.sourceType())},
+            {"TargetProcessName", station.text("TargetProcessName")},
+            {"CaptureDeviceId", station.text("CaptureDeviceId")},
+            {"AudioFormat", station.format()},
+            {"Bitrate", station.bitrate()}};
+}
+
+} // namespace gasp

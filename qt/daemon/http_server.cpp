@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QTimer>
+#include <QUrlQuery>
 
 namespace gasp {
 
@@ -33,7 +34,8 @@ QByteArray headerSafe(const QString &value) {
 
 } // namespace
 
-HttpServer::HttpServer(Station &station, QObject *parent) : QObject(parent), station_(station) {
+HttpServer::HttpServer(StationManager &stations, const Profile &profile, QObject *parent)
+    : QObject(parent), stations_(stations), profile_(profile) {
     connect(&server_, &QTcpServer::newConnection, this, &HttpServer::accept);
 }
 
@@ -59,31 +61,57 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
         return;
     }
 
-    const QString path = request.url.path();
-    const QString mount = QLatin1Char('/') + station_.info().mount;
+    QString path = request.url.path();
     static const QRegularExpression players(
         QStringLiteral("VLC|foobar2000|Winamp|Lavf|mpv|Audacious|iTunes|QuickTime|Wget|curl"),
         QRegularExpression::CaseInsensitiveOption);
 
-    if (path == mount || path == mount + ".mp3" || path == "/stream" || path == "/stream.mp3" || path == "/live"
-        || path == "/listen" || (path == "/" && players.match(QString::fromUtf8(request.headers.value("user-agent"))).hasMatch())) {
-        stream(socket, request);
+    // Station: ?station= or ?mount=, then /api/{station}/..., then /{station}, else the active one.
+    Station *station = nullptr;
+    const QUrlQuery query(request.url);
+    for (const char *key : {"station", "mount"}) {
+        if (!station && query.hasQueryItem(QLatin1String(key)))
+            station = stations_.byMountOrId(query.queryItemValue(QLatin1String(key), QUrl::FullyDecoded));
+    }
+    static const QRegularExpression scoped(QStringLiteral("^/api/([^/]+)/(.+)$"));
+    if (const auto match = scoped.match(path); match.hasMatch()) {
+        if (Station *named = stations_.byMountOrId(match.captured(1))) {
+            station = named;
+            path = "/api/" + match.captured(2);
+        }
+    }
+    static const QRegularExpression mounted(QStringLiteral("^/([^/.]+)(\\.mp3|\\.aac)?$"));
+    bool isStream = false;
+    if (const auto match = mounted.match(path); match.hasMatch()) {
+        Station *named = stations_.byMountOrId(match.captured(1));
+        if (named) {
+            station = named;
+            isStream = true;
+        } else if (match.captured(1) == "stream" || match.captured(1) == "live" || match.captured(1) == "listen") {
+            isStream = true;
+        }
+    }
+    if (!station)
+        station = stations_.active();
+
+    if (isStream || (path == "/" && players.match(QString::fromUtf8(request.headers.value("user-agent"))).hasMatch())) {
+        stream(socket, request, *station);
     } else if (path == "/api/events") {
-        events(socket);
+        events(socket, *station);
     } else if (path == "/api/status") {
-        QJsonObject status = stats();
+        QJsonObject status = stats(*station);
         status.remove("type");
         json(socket, request, QJsonDocument(status));
     } else if (path == "/api/metadata") {
-        QJsonObject meta = metadata();
+        QJsonObject meta = metadata(*station);
         meta.remove("type");
         json(socket, request, QJsonDocument(meta));
     } else if (path == "/api/branding") {
-        QJsonObject brand = branding();
+        QJsonObject brand = branding(*station);
         brand.remove("type");
         json(socket, request, QJsonDocument(brand));
     } else if (path == "/api/stations") {
-        json(socket, request, QJsonDocument(QJsonArray{stationEntry()}));
+        json(socket, request, QJsonDocument(stationList(station)));
     } else if (path == "/api/history") {
         json(socket, request, QJsonDocument(QJsonArray{}));
     } else if (path == "/api/chat") {
@@ -93,22 +121,22 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
     } else if (path.startsWith("/api/")) {
         json(socket, request, QJsonDocument(QJsonObject{{"error", "Not implemented"}}), 404);
     } else {
-        asset(socket, request);
+        asset(socket, request, *station);
     }
 }
 
-void HttpServer::stream(QTcpSocket *socket, const Request &request) {
-    BroadcastHub &hub = station_.hub();
+void HttpServer::stream(QTcpSocket *socket, const Request &request, Station &station) {
+    BroadcastHub &hub = station.hub();
     if (!hub.live()) {
         json(socket, request, QJsonDocument(QJsonObject{{"error", "Station is offline"}, {"isLive", false}}), 503);
         return;
     }
     const bool chunked = request.http11;
-    socket->write(http::head(200, "audio/mpeg",
-                             kCors +
-                       "icy-name: " + headerSafe(station_.info().name) + "\r\nicy-br: " + QByteArray::number(station_.bitrate())
-                           + "\r\nCache-Control: no-cache, no-store, must-revalidate\r\nAccept-Ranges: none\r\n"
-                           + (chunked ? "Transfer-Encoding: chunked\r\n" : ""))
+    socket->write(http::head(200, station.format() == "Aac" ? "audio/aac" : "audio/mpeg",
+                             kCors + "icy-name: " + headerSafe(stationName(station)) + "\r\nicy-br: "
+                                 + QByteArray::number(station.bitrate())
+                                 + "\r\nCache-Control: no-cache, no-store, must-revalidate\r\nAccept-Ranges: none\r\n"
+                                 + (chunked ? "Transfer-Encoding: chunked\r\n" : ""))
                   + "\r\n");
     if (request.method == "HEAD") {
         socket->disconnectFromHost();
@@ -130,27 +158,35 @@ void HttpServer::stream(QTcpSocket *socket, const Request &request) {
     connect(socket, &QTcpSocket::disconnected, &hub, &BroadcastHub::removeListener);
 }
 
-void HttpServer::events(QTcpSocket *socket) {
+void HttpServer::events(QTcpSocket *socket, Station &station) {
     socket->write(http::head(200, "text/event-stream", kCors + "Cache-Control: no-cache\r\n") + "\r\n");
     const auto send = [socket](const QJsonObject &event) {
         if (socket->bytesToWrite() <= kMaxBacklogBytes)
             socket->write("data: " + QJsonDocument(event).toJson(QJsonDocument::Compact) + "\n\n");
     };
-    const auto periodic = [this, send] {
-        send(stats());
-        send(metadata());
-        send(branding());
-        send(QJsonObject{{"type", "stations_update"}, {"stations", QJsonArray{stationEntry()}}});
+    const QPointer<Station> target(&station);
+    const auto periodic = [this, send, target, socket] {
+        if (!target) { // the station was removed
+            socket->disconnectFromHost();
+            return;
+        }
+        send(stats(*target));
+        send(metadata(*target));
+        send(branding(*target));
+        send(QJsonObject{{"type", "stations_update"}, {"stations", stationList(target)}});
     };
     send(QJsonObject{{"type", "chat_init"}, {"enabled", false}, {"messages", QJsonArray{}}});
     periodic();
     auto *timer = new QTimer(socket);
     connect(timer, &QTimer::timeout, socket, periodic);
     timer->start(2000);
-    connect(&station_.hub(), &BroadcastHub::liveChanged, socket, [this, send] { send(stats()); });
+    connect(&station.hub(), &BroadcastHub::liveChanged, socket, [this, send, target] {
+        if (target)
+            send(stats(*target));
+    });
 }
 
-void HttpServer::asset(QTcpSocket *socket, const Request &request) {
+void HttpServer::asset(QTcpSocket *socket, const Request &request, const Station &station) {
     QString name = request.url.path().mid(1);
     if (name.startsWith("assets/"))
         name = name.mid(7);
@@ -174,8 +210,8 @@ void HttpServer::asset(QTcpSocket *socket, const Request &request) {
         QString html = QString::fromUtf8(body);
         static const QRegularExpression title(QStringLiteral("<title id=\"webTitle\">.*?</title>"));
         static const QRegularExpression brand(QStringLiteral("<span class=\"station-brand\" id=\"stationBrand\">.*?</span>"));
-        html.replace(title, "<title id=\"webTitle\">" + station_.info().pageTitle.toHtmlEscaped() + "</title>");
-        html.replace(brand, "<span class=\"station-brand\" id=\"stationBrand\">" + station_.info().name.toHtmlEscaped() + "</span>");
+        html.replace(title, "<title id=\"webTitle\">" + pageTitle(station).toHtmlEscaped() + "</title>");
+        html.replace(brand, "<span class=\"station-brand\" id=\"stationBrand\">" + stationName(station).toHtmlEscaped() + "</span>");
         body = html.toUtf8();
     }
     QByteArray extra = "Cache-Control: no-cache, must-revalidate\r\n";
@@ -184,29 +220,54 @@ void HttpServer::asset(QTcpSocket *socket, const Request &request) {
     reply(socket, request, 200, types.value(ext, "application/octet-stream"), body, extra);
 }
 
-QJsonObject HttpServer::stats() const {
-    return {{"type", "stats"}, {"isLive", station_.hub().live()}, {"listeners", station_.hub().listeners()},
-            {"format", "MP3"}, {"bitrate", station_.bitrate()}, {"streamUrl", "/" + station_.info().mount},
-            {"isPrivate", false}};
+QString HttpServer::stationName(const Station &station) const {
+    return station.text("StationName", profile_.text("StationName", "GASP"));
 }
 
-QJsonObject HttpServer::metadata() const {
-    return {{"type", "metadata"}, {"title", station_.info().name}, {"artist", "Live"}, {"album", ""},
-            {"hasArt", false}, {"albumArtUrl", ""}, {"duration", 0}, {"position", 0},
-            {"isPlaying", station_.hub().live()}};
+QString HttpServer::pageTitle(const Station &station) const {
+    return station.text("PageTitle", profile_.text("PageTitle", "Gasp - Live Broadcast"));
 }
 
-QJsonObject HttpServer::branding() const {
-    return {{"type", "branding"}, {"stationName", station_.info().name}, {"pageTitle", station_.info().pageTitle},
-            {"accentColor", station_.info().accentColor}, {"theme", station_.info().theme}, {"bannerUrl", "banner.jpg"}, {"logoUrl", ""},
-            {"enableSongRequests", false}, {"streamUrl", "/" + station_.info().mount},
-            {"defaultVisualizerMode", "bars"}};
+QJsonObject HttpServer::stats(Station &station) const {
+    return {{"type", "stats"}, {"isLive", station.live()}, {"listeners", station.hub().listeners()},
+            {"format", station.format().toUpper()}, {"bitrate", station.bitrate()},
+            {"streamUrl", "/" + station.mount()}, {"isPrivate", false}};
 }
 
-QJsonObject HttpServer::stationEntry() const {
-    return {{"id", "default-station"}, {"name", station_.info().name}, {"stationName", station_.info().name},
-            {"mount", station_.info().mount}, {"streamUrl", "/" + station_.info().mount},
-            {"isLive", station_.hub().live()}, {"listeners", station_.hub().listeners()}, {"showOnMainPage", true}};
+QJsonObject HttpServer::metadata(Station &station) const {
+    const Player &player = station.player();
+    if (const Track *track = player.current(); track && station.live() && player.state() != Player::Stopped) {
+        return {{"type", "metadata"}, {"title", track->title}, {"artist", track->artist}, {"album", track->album},
+                {"hasArt", false}, {"albumArtUrl", ""}, {"duration", track->durationMs / 1000.0},
+                {"position", player.positionMs() / 1000.0}, {"isPlaying", player.state() == Player::Playing}};
+    }
+    return {{"type", "metadata"}, {"title", stationName(station)}, {"artist", "Live"}, {"album", ""},
+            {"hasArt", false}, {"albumArtUrl", ""}, {"duration", 0}, {"position", 0}, {"isPlaying", station.live()}};
+}
+
+QJsonObject HttpServer::branding(const Station &station) const {
+    const auto setting = [&](const char *key, const char *fallback) {
+        const QString shared = profile_.text(QLatin1String(key), QLatin1String(fallback));
+        return station.primary() ? shared : station.text(key, shared);
+    };
+    return {{"type", "branding"}, {"stationName", stationName(station)}, {"pageTitle", pageTitle(station)},
+            {"accentColor", setting("AccentColor", "#ef4444")}, {"theme", setting("WebTheme", "dark")},
+            {"bannerUrl", "banner.jpg"}, {"logoUrl", ""}, {"enableSongRequests", false},
+            {"streamUrl", "/" + station.mount()}, {"defaultVisualizerMode", "bars"}};
+}
+
+// The primary station and those marked for the main page, plus the one being looked at.
+QJsonArray HttpServer::stationList(const Station *shown) const {
+    QJsonArray out;
+    for (Station *station : stations_.all()) {
+        if (!station->onMainPage() && station != shown)
+            continue;
+        out.append(QJsonObject{{"id", station->id()}, {"name", station->name()}, {"stationName", stationName(*station)},
+                               {"mount", station->mount()}, {"streamUrl", "/" + station->mount()},
+                               {"isLive", station->live()}, {"listeners", station->hub().listeners()},
+                               {"showOnMainPage", station->onMainPage()}});
+    }
+    return out;
 }
 
 } // namespace gasp

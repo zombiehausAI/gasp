@@ -36,10 +36,13 @@ QByteArray sha256Hex(const QByteArray &data) {
 struct TextSetting {
     const char *key;
     int maxLength;
+    const char *fallback; // the 1.x default, for profiles that do not have the key
 };
-constexpr TextSetting kTextSettings[] = {{"StationName", 100}, {"PageTitle", 200}, {"ShowTitle", 200},
-                                         {"HostName", 100},    {"StationTagline", 300}, {"GenreTag", 100},
-                                         {"AccentColor", 7},   {"WebTheme", 64}};
+constexpr TextSetting kTextSettings[] = {
+    {"StationName", 100, "GASP"},          {"PageTitle", 200, "Gasp - Live Broadcast"},
+    {"ShowTitle", 200, "Live Broadcast"},  {"HostName", 100, "Gasp DJ"},
+    {"StationTagline", 300, "Live Audio Stream"}, {"GenreTag", 100, "Variety"},
+    {"AccentColor", 7, "#ef4444"},         {"WebTheme", 64, "dark"}};
 
 } // namespace
 
@@ -83,7 +86,7 @@ int Profile::number(const QString &key, int fallback) const { return data_.value
 QJsonObject Profile::editable() const {
     QJsonObject out;
     for (const TextSetting &setting : kTextSettings)
-        out.insert(setting.key, data_.value(setting.key).toString());
+        out.insert(setting.key, data_.value(setting.key).toString(setting.fallback));
     out.insert("Bitrate", number("Bitrate", 128));
     return out;
 }
@@ -110,17 +113,81 @@ bool Profile::apply(const QJsonObject &changes, QString *error) {
         }
         next.insert(it.key(), it.value());
     }
+    return commit(next, error);
+}
+
+bool Profile::commit(const QJsonObject &changed, QString *error) {
+    QJsonObject next = changed;
     if (!next.contains("ProfileName"))
         next.insert("ProfileName", name_);
     QDir().mkpath(dataDir_);
-    const QJsonObject previous = data_;
-    data_ = next;
-    if (!writeJsonFile(path(), QJsonDocument(data_))) {
-        data_ = previous;
+    if (!writeJsonFile(path(), QJsonDocument(next))) {
         *error = QStringLiteral("could not save the profile");
         return false;
     }
+    data_ = next;
     return true;
+}
+
+QJsonArray Profile::stations() const { return data_.value("Stations").toArray(); }
+
+bool Profile::saveStations(const QJsonArray &stations, const QString &activeId, const QJsonObject &mirrored, QString *error) {
+    QJsonObject next = data_;
+    next.insert("Stations", stations);
+    next.insert("ActiveStationId", activeId);
+    for (auto it = mirrored.begin(); it != mirrored.end(); ++it)
+        next.insert(it.key(), it.value());
+    return commit(next, error);
+}
+
+QJsonObject Profile::layout() const {
+    QJsonArray columns = data_.value("MultiColumnCards").toArray();
+    if (columns.size() < 2) {
+        const auto column = [this](const char *key, const QStringList &fallback) {
+            const QJsonArray saved = data_.value(QLatin1String(key)).toArray();
+            return saved.isEmpty() ? QJsonArray::fromStringList(fallback) : saved;
+        };
+        QJsonArray left = column("LeftColumnCards", {"card-audio-routing", "card-dj-eq", "card-web-branding"});
+        const QJsonArray centre = column("CenterColumnCards", {"card-vu-talk", "card-voice-fx", "card-queue", "card-chat"});
+        const QJsonArray right = column("RightColumnCards", {"card-encoding", "card-media-player", "card-soundboard"});
+        if (number("ColumnCount", 3) == 2 || data_.value("ColumnLayoutMode").toString() == "DualSplit") {
+            for (const auto &card : right)
+                left.append(card);
+            columns = {left, centre};
+        } else {
+            columns = {left, centre, right};
+        }
+    }
+    return {{"columns", columns}, {"collapsed", data_.value("CollapsedCards").toArray()}};
+}
+
+bool Profile::setLayout(const QJsonObject &layout, QString *error) {
+    const QJsonArray columns = layout.value("columns").toArray();
+    const QJsonArray collapsed = layout.value("collapsed").toArray();
+    QStringList seen;
+    const auto isCard = [](const QJsonValue &v) { return v.isString() && !v.toString().isEmpty() && v.toString().size() <= 64; };
+    bool valid = columns.size() >= 2 && columns.size() <= 6 && layout.value("collapsed").isArray() && collapsed.size() <= 200;
+    for (const auto &column : columns) {
+        valid = valid && column.isArray() && column.toArray().size() <= 100;
+        for (const auto &card : column.toArray()) {
+            valid = valid && isCard(card) && !seen.contains(card.toString());
+            seen.append(card.toString());
+        }
+    }
+    for (const auto &card : collapsed)
+        valid = valid && isCard(card);
+    if (!valid) {
+        *error = QStringLiteral("invalid layout");
+        return false;
+    }
+    QJsonObject next = data_;
+    next.insert("MultiColumnCards", columns);
+    next.insert("ColumnCount", columns.size());
+    next.insert("CollapsedCards", collapsed);
+    next.insert("LeftColumnCards", columns.at(0));
+    next.insert("CenterColumnCards", columns.at(1));
+    next.insert("RightColumnCards", columns.size() > 2 ? columns.at(2).toArray() : QJsonArray());
+    return commit(next, error);
 }
 
 ApiKeys::ApiKeys(const QString &dataDir) : path_(dataDir + "/api_keys.json") {}

@@ -2,10 +2,14 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QTcpSocket>
 #include <QTimer>
+#include <QUrlQuery>
+
+#include <algorithm>
 
 namespace gasp {
 
@@ -14,8 +18,10 @@ constexpr qsizetype kMaxBody = 256 * 1024;
 constexpr qint64 kMaxBacklogBytes = 256 * 1024;
 } // namespace
 
-ControlServer::ControlServer(Station &station, Profile &profile, ApiKeys &keys, QObject *parent)
-    : QObject(parent), station_(station), profile_(profile), keys_(keys) {
+ControlServer::ControlServer(StationManager &stations, Profile &profile, AudioTargets &targets, Library &library,
+                             Playlists &playlists, ApiKeys &keys, QObject *parent)
+    : QObject(parent), stations_(stations), profile_(profile), targets_(targets), library_(library),
+      playlists_(playlists), keys_(keys) {
     connect(&local_, &QLocalServer::newConnection, this, [this] {
         while (QLocalSocket *socket = local_.nextPendingConnection()) {
             connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
@@ -44,11 +50,15 @@ bool ControlServer::listenLocal(const QString &socketPath) {
 bool ControlServer::listenTcp(const QHostAddress &address, quint16 port) { return tcp_.listen(address, port); }
 
 QJsonObject ControlServer::state() const {
-    return {{"live", station_.hub().live()},
-            {"listeners", station_.hub().listeners()},
-            {"bitrate", station_.bitrate()},
-            {"mount", station_.info().mount},
-            {"stationName", station_.info().name},
+    QJsonArray list;
+    for (const Station *station : stations_.all())
+        list.append(stations_.describe(*station));
+    Station *active = stations_.active();
+    return {{"live", active->live()},
+            {"listeners", active->hub().listeners()},
+            {"activeStationId", active->id()},
+            {"stations", list},
+            {"port", listenerPort_},
             {"profile", profile_.name()}};
 }
 
@@ -85,29 +95,304 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
         events(socket);
     } else if (path == "/v1/broadcast/start" && post) {
         QString reason;
-        if (!station_.hub().live() && !station_.start(&reason))
+        if (!stations_.active()->start(&reason))
             error(503, reason);
         else
             ok(state());
     } else if (path == "/v1/broadcast/stop" && post) {
-        station_.stop();
+        stations_.active()->stop();
         ok(state());
+    } else if (path == "/v1/audio/targets" && get) {
+        ok(targets_.current());
+    } else if (path == "/v1/stations" && post) {
+        QString reason;
+        if (!stations_.add(&reason))
+            error(400, reason);
+        else
+            ok(state());
+    } else if (path.startsWith("/v1/stations/")) {
+        this->station(socket, request);
+    } else if (path == "/v1/playlists") {
+        playlistRoutes(socket, request);
+    } else if (path.startsWith("/v1/library") || path == "/v1/fs") {
+        libraryRoutes(socket, request);
+    } else if (path == "/v1/layout" && get) {
+        ok(profile_.layout());
+    } else if (path == "/v1/layout" && request.method == "PUT") {
+        QString reason;
+        if (!profile_.setLayout(QJsonDocument::fromJson(request.body).object(), &reason)) {
+            error(400, reason);
+            return;
+        }
+        emit layoutChanged();
+        ok(profile_.layout());
     } else if (path == "/v1/profile" && get) {
         ok(profile_.editable());
     } else if (path == "/v1/profile" && request.method == "PATCH") {
         const QJsonDocument doc = QJsonDocument::fromJson(request.body);
         QString reason;
-        if (!doc.isObject() || !profile_.apply(doc.object(), &reason)) {
+        if (!doc.isObject() || !stations_.updateProfile(doc.object(), &reason)) {
             error(400, doc.isObject() ? reason : QStringLiteral("expected a JSON object"));
             return;
         }
-        station_.configure(StationInfo::from(profile_));
-        if (doc.object().contains("Bitrate"))
-            station_.setBitrate(profile_.number("Bitrate", 128));
         ok(profile_.editable());
     } else {
         error(404, "no such operation");
     }
+}
+
+namespace {
+
+QStringList strings(const QJsonValue &value) { return value.toVariant().toStringList(); }
+
+QJsonObject describe(const Track &track) {
+    return {{"id", track.id}, {"title", track.title}, {"artist", track.artist}, {"album", track.album},
+            {"duration", track.durationMs}, {"path", track.path}};
+}
+
+QJsonObject page(const QList<Track> &tracks, int total) {
+    QJsonArray list;
+    for (const Track &track : tracks)
+        list.append(describe(track));
+    return {{"total", total}, {"tracks", list}};
+}
+
+int number(const QUrlQuery &query, const QString &key, int fallback, int max) {
+    bool ok = false;
+    const int value = query.queryItemValue(key).toInt(&ok);
+    return ok ? std::clamp(value, 0, max) : fallback;
+}
+
+} // namespace
+
+// /v1/stations/{id}[/{start|stop|select|queue|player}]
+void ControlServer::station(QIODevice *socket, const http::Request &request) {
+    const QString path = request.url.path();
+    const auto error = [&](int status, const QString &message) {
+        http::json(socket, request, QJsonDocument(QJsonObject{{"error", message}}), status);
+    };
+    const auto ok = [&](const QJsonObject &body) { http::json(socket, request, QJsonDocument(body)); };
+    const bool get = request.method == "GET";
+    const bool post = request.method == "POST";
+    const QString id = path.section('/', 3, 3);
+    const QString action = path.section('/', 4);
+    const QJsonObject body = QJsonDocument::fromJson(request.body).object();
+    Station *station = stations_.byId(id);
+    if (!station) {
+        error(404, "no such station");
+        return;
+    }
+    Player &player = station->player();
+
+    if (action == "queue" && get) {
+        const QUrlQuery query(request.url);
+        const qsizetype offset = number(query, "offset", 0, Player::kMaxQueue);
+        const int limit = number(query, "limit", 100, 500);
+        QJsonObject out = page(player.queue().mid(std::min(offset, player.queue().size()), limit),
+                               int(player.queue().size()));
+        out.insert("revision", player.revision());
+        ok(out);
+        return;
+    }
+    if (action == "queue" && post) {
+        if (body.contains("add"))
+            player.enqueue(library_.byIds(strings(body.value("add"))));
+        else if (body.contains("addAll")) {
+            const QJsonObject all = body.value("addAll").toObject();
+            player.enqueue(library_.query(all.value("search").toString(), all.value("folder").toString(), "artist", 0,
+                                          Player::kMaxQueue - int(player.queue().size())));
+        } else if (body.contains("remove"))
+            player.remove(strings(body.value("remove")));
+        else if (body.contains("top"))
+            player.move(strings(body.value("top")), true);
+        else if (body.contains("bottom"))
+            player.move(strings(body.value("bottom")), false);
+        else if (body.value("shuffle").toBool())
+            player.shuffleQueue();
+        else if (body.value("clear").toBool())
+            player.clear();
+        else {
+            error(400, "nothing to do");
+            return;
+        }
+        ok({{"total", int(player.queue().size())}, {"revision", player.revision()}});
+        return;
+    }
+    if (action == "player" && post) {
+        const QString verb = body.value("action").toString();
+        if (!verb.isEmpty() && station->sourceType() != SourceType::Player) {
+            error(400, "this station's audio source is not the built-in player");
+            return;
+        }
+        if (body.contains("shuffle"))
+            player.shuffle = body.value("shuffle").toBool();
+        if (body.contains("repeat"))
+            player.repeat = std::clamp(body.value("repeat").toInt(), 0, 2);
+        if (body.contains("monitor"))
+            player.setMonitoring(body.value("monitor").toBool());
+        if (body.contains("crossfade"))
+            player.crossfade = std::clamp(body.value("crossfade").toDouble(), 0.0, 10.0);
+        if (verb == "play")
+            player.play(body.value("entry").toString());
+        else if (verb == "pause")
+            player.pause();
+        else if (verb == "stop")
+            player.stop();
+        else if (verb == "next")
+            player.next();
+        else if (verb == "previous")
+            player.previous();
+        else if (verb == "seek")
+            player.seek(body.value("position").toInteger());
+        else if (!verb.isEmpty()) {
+            error(400, "unknown player action");
+            return;
+        }
+        ok(state());
+        return;
+    }
+
+    QString reason;
+    bool done = true;
+    if (action == "start" && post)
+        done = station->start(&reason);
+    else if (action == "stop" && post)
+        station->stop();
+    else if (action == "select" && post)
+        done = stations_.select(id, &reason);
+    else if (action.isEmpty() && request.method == "DELETE")
+        done = stations_.remove(id, &reason);
+    else if (action.isEmpty() && request.method == "PATCH")
+        done = stations_.update(id, body, &reason);
+    else {
+        error(404, "no such operation");
+        return;
+    }
+    if (!done)
+        error(400, reason);
+    else
+        ok(state());
+}
+
+void ControlServer::libraryRoutes(QIODevice *socket, const http::Request &request) {
+    const QString path = request.url.path();
+    const auto error = [&](int status, const QString &message) {
+        http::json(socket, request, QJsonDocument(QJsonObject{{"error", message}}), status);
+    };
+    const auto ok = [&](const QJsonObject &body) { http::json(socket, request, QJsonDocument(body)); };
+    const bool get = request.method == "GET";
+    const bool post = request.method == "POST";
+    const QUrlQuery query(request.url);
+    const QString folder = QJsonDocument::fromJson(request.body).object().value("path").toString();
+    QString reason;
+
+    if (path == "/v1/library" && get) {
+        int total = 0;
+        const QList<Track> tracks = library_.query(
+            query.queryItemValue("search", QUrl::FullyDecoded), query.queryItemValue("folder", QUrl::FullyDecoded),
+            query.queryItemValue("sort"), number(query, "offset", 0, 10'000'000), number(query, "limit", 100, 500), &total);
+        ok(page(tracks, total));
+    } else if (path == "/v1/library/status" && get) {
+        ok(library_.status());
+    } else if (path == "/v1/library/folders" && post) {
+        library_.addFolder(folder, &reason) ? ok(library_.status()) : error(400, reason);
+    } else if (path == "/v1/library/folders" && request.method == "DELETE") {
+        library_.removeFolder(folder, &reason) ? ok(library_.status()) : error(400, reason);
+    } else if (path == "/v1/library/scan" && post) {
+        library_.scanAll();
+        ok(library_.status());
+    } else if (path == "/v1/library/scan/cancel" && post) {
+        library_.cancelScan();
+        ok(library_.status());
+    } else if (path == "/v1/fs" && get) {
+        // Folder picking happens on the daemon's machine, which may not be the UI's.
+        QString at = query.queryItemValue("path", QUrl::FullyDecoded);
+        if (at.isEmpty())
+            at = QDir::homePath();
+        const QDir dir(QDir::cleanPath(at));
+        if (!dir.isAbsolute() || !dir.exists()) {
+            error(404, "no such folder");
+            return;
+        }
+        const QStringList names = dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
+        ok({{"path", dir.path()},
+            {"parent", QFileInfo(dir.path()).path()},
+            {"folders", QJsonArray::fromStringList(names.mid(0, 2000))}});
+    } else {
+        error(404, "no such operation");
+    }
+}
+
+QJsonObject ControlServer::playlistNames() const {
+    return {{"playlists", QJsonArray::fromStringList(playlists_.names())}};
+}
+
+void ControlServer::playlistRoutes(QIODevice *socket, const http::Request &request) {
+    const auto error = [&](int status, const QString &message) {
+        http::json(socket, request, QJsonDocument(QJsonObject{{"error", message}}), status);
+    };
+    if (request.method == "GET") {
+        http::json(socket, request, QJsonDocument(playlistNames()));
+        return;
+    }
+    if (request.method != "POST") {
+        error(404, "no such operation");
+        return;
+    }
+    const QJsonObject body = QJsonDocument::fromJson(request.body).object();
+    const QString action = body.value("action").toString();
+    const QString name = body.value("name").toString();
+    QString reason;
+    bool done = false;
+    if (action == "load" || action == "merge" || action == "save") {
+        Station *station = stations_.byId(body.value("station").toString());
+        if (!station) {
+            error(404, "no such station");
+            return;
+        }
+        if (action == "save") {
+            done = playlists_.save(name, station->player().queue(), body.value("overwrite").toBool(), &reason);
+        } else {
+            QList<Track> tracks;
+            done = playlists_.load(name, &tracks, &reason);
+            if (done && action == "load")
+                station->player().replace(tracks);
+            else if (done)
+                station->player().enqueue(tracks);
+        }
+    } else if (action == "rename") {
+        done = playlists_.rename(name, body.value("to").toString(), &reason);
+    } else if (action == "duplicate") {
+        done = playlists_.duplicate(name, &reason);
+    } else if (action == "delete") {
+        done = playlists_.remove(name, &reason);
+    } else {
+        reason = QStringLiteral("unknown playlist action");
+    }
+    if (done)
+        http::json(socket, request, QJsonDocument(playlistNames()));
+    else
+        error(400, reason);
+}
+
+QJsonObject ControlServer::playerState() const {
+    const Station *station = stations_.active();
+    const Player &player = station->player();
+    const Track *track = player.current();
+    static const char *const kStates[] = {"stopped", "playing", "paused"};
+    return {{"station", station->id()},
+            {"state", kStates[player.state()]},
+            {"entry", track ? track->id : QString()},
+            {"title", track ? track->title : QString()},
+            {"artist", track ? track->artist : QString()},
+            {"duration", track ? track->durationMs : 0},
+            {"position", player.positionMs() / 250 * 250},
+            {"total", int(player.queue().size())},
+            {"revision", player.revision()},
+            {"shuffle", player.shuffle},
+            {"repeat", player.repeat},
+            {"crossfade", player.crossfade},
+            {"monitor", player.monitoring()}};
 }
 
 void ControlServer::events(QIODevice *socket) {
@@ -117,15 +402,31 @@ void ControlServer::events(QIODevice *socket) {
             socket->write("event: " + type + "\ndata: " + QJsonDocument(data).toJson(QJsonDocument::Compact) + "\n\n");
     };
     send("state", state());
-    connect(&station_.hub(), &BroadcastHub::liveChanged, socket, [this, send] { send("state", state()); });
-    connect(&station_, &Station::changed, socket, [this, send] { send("state", state()); });
+    send("targets", targets_.current());
+    send("library", library_.status());
+    send("playlists", playlistNames());
+    connect(&playlists_, &Playlists::changed, socket, [this, send] { send("playlists", playlistNames()); });
+    connect(&library_, &Library::changed, socket, [this, send] { send("library", library_.status()); });
+    // The active station's player: only when something a client shows has changed.
+    auto *playback = new QTimer(socket);
+    const auto report = [this, send, last = QJsonObject()]() mutable {
+        const QJsonObject now = playerState();
+        if (now != last)
+            send("player", last = now);
+    };
+    connect(playback, &QTimer::timeout, socket, report);
+    playback->start(200);
+    connect(this, &ControlServer::layoutChanged, socket, [this, send] { send("layout", profile_.layout()); });
+    connect(&stations_, &StationManager::changed, socket, [this, send] { send("state", state()); });
+    connect(&targets_, &AudioTargets::changed, socket, [this, send] { send("targets", targets_.current()); });
 
-    auto *meters = new QTimer(socket); // 10 per second: enough for a VU meter
+    auto *meters = new QTimer(socket); // 20 per second, as the 1.x meters
     connect(meters, &QTimer::timeout, socket, [this, send] {
-        send("levels", {{"left", station_.levelLeft()}, {"right", station_.levelRight()},
-                        {"listeners", station_.hub().listeners()}});
+        Station *active = stations_.active();
+        send("levels", {{"left", active->levelLeft()}, {"right", active->levelRight()},
+                        {"listeners", active->hub().listeners()}});
     });
-    meters->start(100);
+    meters->start(50);
 }
 
 } // namespace gasp

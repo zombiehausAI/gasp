@@ -21,8 +21,16 @@ public:
     // Settings a client may change. Returns false, with nothing applied, if any entry is invalid.
     QJsonObject editable() const;
     bool apply(const QJsonObject &changes, QString *error);
+    QJsonArray stations() const; // as 1.x "Stations"; empty if there is none yet
+    QString activeStationId() const { return data_.value("ActiveStationId").toString(); }
+    // Saves the station list together with any top-level settings that mirror the primary station.
+    bool saveStations(const QJsonArray &stations, const QString &activeId, const QJsonObject &mirrored, QString *error);
+    // Console card layout: {"columns": [[card id]], "collapsed": [card id]}, stored as 1.x stores it.
+    QJsonObject layout() const;
+    bool setLayout(const QJsonObject &layout, QString *error);
 private:
     QString path() const;
+    bool commit(const QJsonObject &next, QString *error);
     QString dataDir_;
     QString name_ = QStringLiteral("Default");
     QJsonObject data_;

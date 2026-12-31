@@ -1,8 +1,10 @@
 #pragma once
 #include "http.h"
-#include "station.h"
+#include "station_manager.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QPointer>
 #include <QTcpServer>
 #include <QTcpSocket>
 
@@ -13,20 +15,23 @@ namespace gasp {
 class HttpServer : public QObject {
     Q_OBJECT
 public:
-    HttpServer(Station &station, QObject *parent = nullptr);
+    HttpServer(StationManager &stations, const Profile &profile, QObject *parent = nullptr);
     bool listen(const QHostAddress &address, quint16 port);
     quint16 port() const { return server_.serverPort(); }
 private:
     void accept();
     void handle(QTcpSocket *socket, const http::Request &request);
-    void stream(QTcpSocket *socket, const http::Request &request);
-    void events(QTcpSocket *socket);
-    void asset(QTcpSocket *socket, const http::Request &request);
-    QJsonObject stats() const;
-    QJsonObject metadata() const;
-    QJsonObject branding() const;
-    QJsonObject stationEntry() const;
-    Station &station_;
+    void stream(QTcpSocket *socket, const http::Request &request, Station &station);
+    void events(QTcpSocket *socket, Station &station);
+    void asset(QTcpSocket *socket, const http::Request &request, const Station &station);
+    QJsonObject stats(Station &station) const;
+    QJsonObject metadata(Station &station) const;
+    QJsonObject branding(const Station &station) const;
+    QJsonArray stationList(const Station *shown) const;
+    QString stationName(const Station &station) const;
+    QString pageTitle(const Station &station) const;
+    StationManager &stations_;
+    const Profile &profile_;
     QTcpServer server_;
 };
 

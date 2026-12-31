@@ -1,4 +1,4 @@
-#include "mp3_encoder.h"
+#include "encoder.h"
 
 #include "audio_source.h"
 
@@ -8,14 +8,19 @@ namespace {
 constexpr qint64 kStallMs = 6000;
 }
 
-Mp3Encoder::Mp3Encoder(int bitrateKbps, QObject *parent) : QObject(parent), bitrate_(bitrateKbps) {
+Encoder::Encoder(QObject *parent) : QObject(parent) {
     watchdog_.setInterval(1000);
-    connect(&watchdog_, &QTimer::timeout, this, &Mp3Encoder::checkStall);
+    connect(&watchdog_, &QTimer::timeout, this, &Encoder::checkStall);
 }
 
-Mp3Encoder::~Mp3Encoder() { stop(); }
+Encoder::~Encoder() { stop(); }
 
-bool Mp3Encoder::start(QString *error) {
+void Encoder::configure(Format format, int bitrateKbps) {
+    format_ = format;
+    bitrate_ = bitrateKbps;
+}
+
+bool Encoder::start(QString *error) {
     stop();
     if (!spawn(error))
         return false;
@@ -23,12 +28,12 @@ bool Mp3Encoder::start(QString *error) {
     return true;
 }
 
-void Mp3Encoder::stop() {
+void Encoder::stop() {
     watchdog_.stop();
     discard();
 }
 
-bool Mp3Encoder::spawn(QString *error) {
+bool Encoder::spawn(QString *error) {
     process_ = std::make_unique<QProcess>();
     // Errors only, to our own stderr, so an unread pipe can never block FFmpeg.
     process_->setProcessChannelMode(QProcess::ForwardedErrorChannel);
@@ -37,11 +42,12 @@ bool Mp3Encoder::spawn(QString *error) {
         sinceOutput_.restart();
         emit encoded(p->readAllStandardOutput());
     });
+    const bool aac = format_ == Format::Aac;
     p->start(QStringLiteral("ffmpeg"),
              {"-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0",
               "-f", "s16le", "-ar", QString::number(kSampleRate), "-ac", QString::number(kChannels),
-              "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", QString::number(bitrate_) + "k",
-              "-flush_packets", "1", "-f", "mp3", "pipe:1"});
+              "-i", "pipe:0", "-c:a", aac ? "aac" : "libmp3lame", "-b:a", QString::number(bitrate_) + "k",
+              "-flush_packets", "1", "-f", aac ? "adts" : "mp3", "pipe:1"});
     if (!p->waitForStarted(3000)) {
         if (error)
             *error = QStringLiteral("could not start ffmpeg: ") + p->errorString();
@@ -53,7 +59,7 @@ bool Mp3Encoder::spawn(QString *error) {
     return true;
 }
 
-void Mp3Encoder::discard() {
+void Encoder::discard() {
     if (!process_)
         return;
     process_->disconnect(this);
@@ -62,7 +68,7 @@ void Mp3Encoder::discard() {
     process_.reset();
 }
 
-void Mp3Encoder::write(const QByteArray &pcm) {
+void Encoder::write(const QByteArray &pcm) {
     if (!process_)
         return;
     sinceInput_.start();
@@ -71,7 +77,7 @@ void Mp3Encoder::write(const QByteArray &pcm) {
         process_->write(pcm);
 }
 
-void Mp3Encoder::checkStall() {
+void Encoder::checkStall() {
     const bool dead = !process_ || process_->state() == QProcess::NotRunning;
     const bool fed = sinceInput_.isValid() && sinceInput_.elapsed() < 2000;
     if (!dead && !(fed && sinceOutput_.elapsed() > kStallMs))

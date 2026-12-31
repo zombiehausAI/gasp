@@ -83,8 +83,14 @@ bool PipeWireSource::start(QString *error) {
         PW_KEY_NODE_NAME, "gaspd-capture", PW_KEY_NODE_LATENCY, "882/44100", nullptr);
     if (monitorOfSink_)
         pw_properties_set(props, PW_KEY_STREAM_CAPTURE_SINK, "true");
-    if (!target_.isEmpty())
+    if (!target_.isEmpty()) {
+        // If the chosen app or device goes away, stay unconnected: falling back to the default
+        // input could put a microphone on air.
         pw_properties_set(props, PW_KEY_TARGET_OBJECT, target_.toUtf8().constData());
+        pw_properties_set(props, PW_KEY_NODE_DONT_RECONNECT, "true");
+        pw_properties_set(props, "node.dont-fallback", "true");
+        pw_properties_set(props, "node.linger", "true");
+    }
 
     d_->stream = pw_stream_new_simple(pw_thread_loop_get_loop(d_->loop), "gaspd", props, &kEvents, d_.get());
     if (!d_->stream) {

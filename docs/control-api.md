@@ -16,14 +16,34 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 |---|---|---|
 | GET `/_gasp/health` | | No key needed |
 | GET `/_gasp/whoami` | | `{gasp, version}` |
-| GET `/v1/state` | | `{live, listeners, bitrate, mount, stationName, profile}` |
-| POST `/v1/broadcast/start`, `/stop` | | state |
+| GET `/v1/state` | | `{live, listeners, port, profile, activeStationId, stations}` (stations below) |
+| POST `/v1/broadcast/start`, `/stop` | | Starts or stops the active station; returns state |
+| POST `/v1/stations` | | Adds a station (up to 16) |
+| PATCH `/v1/stations/{id}` | Any subset of the station's profile fields, e.g. `MountPoint`, `SourceType`, `TargetProcessName`, `CaptureDeviceId`, `AudioFormat`, `Bitrate` | Changes its settings |
+| DELETE `/v1/stations/{id}` | | Removes it; the primary station stays |
+| POST `/v1/stations/{id}/start`, `/stop`, `/select` | | Starts, stops or makes it the active station |
+| GET `/v1/audio/targets` | | `{sinks, sources, apps}`, refreshed every 2 s |
+| GET `/v1/library` | query: `search`, `folder`, `sort` (`title`, `artist`, `duration`), `offset`, `limit` (≤500) | `{total, tracks}` |
+| GET `/v1/library/status` | | `{folders, tracks, scanning, scanned, found}` |
+| POST, DELETE `/v1/library/folders` | `{path}` | Adds and scans a folder, or removes it and its tracks |
+| POST `/v1/library/scan`, `/scan/cancel` | | Rescans all folders, or stops |
+| GET `/v1/fs` | query: `path` | Subfolders on the daemon's machine |
+| GET `/v1/stations/{id}/queue` | query: `offset`, `limit` | `{total, revision, tracks}`; a track's `id` is its queue entry |
+| POST `/v1/stations/{id}/queue` | one of `{add: [library ids]}`, `{addAll: {search, folder}}`, `{remove: [entries]}`, `{top: […]}`, `{bottom: […]}`, `{shuffle: true}`, `{clear: true}` | `{total, revision}` |
+| POST `/v1/stations/{id}/player` | `action` (`play` with optional `entry`, `pause`, `stop`, `next`, `previous`, `seek` with `position` in ms), `shuffle`, `repeat` (0 off, 1 all, 2 one), `crossfade` (seconds), `monitor` (play on the daemon machine's default output) | state |
+| GET `/v1/playlists` | | `{playlists}`, file names, newest first |
+| POST `/v1/playlists` | `action` (`load`, `merge`, `save`, `rename`, `duplicate`, `delete`), `name`; `station` for the first three; `to` for rename; `overwrite` for save | `{playlists}` |
+| GET, PUT `/v1/layout` | `{columns, collapsed}` | Card layout, stored in the profile |
 | GET `/v1/profile` | | Editable settings, named as in the profile file |
 | PATCH `/v1/profile` | Any subset | Applied together or not at all |
-| GET `/v1/events` | | Server-sent events: `state` on change, `levels` 10 times a second |
+| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `library`, `playlists` and `player` (active station, at most 5 a second) on change, `levels` 20 times a second |
+
+Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`
+(why a live station is silent or cannot start) and its `SourceType`, `TargetProcessName`,
+`CaptureDeviceId`, `AudioFormat` and `Bitrate`.
 
 ## To add
 
-Stations, audio devices and routing, mixer and EQ, player and queue, library (paged), chat, requests,
+Audio routing, mixer and EQ, chat, requests,
 history, reactions, polls, scheduler, AI DJ, relay, themes, assets and remote file browsing, plugins,
 profiles, updates. The operations each screen needs are listed in `docs/ui-inventory/`.
