@@ -291,6 +291,30 @@ bool StationManager::update(const QString &id, const QJsonObject &changes, QStri
     return true;
 }
 
+bool StationManager::makePrimary(const QString &id, QString *error) {
+    Station *station = byId(id);
+    if (!station) {
+        *error = QStringLiteral("no such station");
+        return false;
+    }
+    QList<QJsonObject> next = configs();
+    for (qsizetype i = 0; i < next.size(); ++i)
+        next[i].insert("IsPrimary", stations_[i] == station);
+    // The profile's top-level settings follow the primary, so they must all be its own.
+    QJsonObject &config = next[stations_.indexOf(station)];
+    config.insert("AudioFormat", station->format());
+    config.insert("Bitrate", station->bitrate());
+    config.insert("AppStreamVolume", config.value("AppStreamVolume").toInt(100));
+    for (const char *key : {"EnableChat", "EnableSongRequests", "EnableSongHistory"})
+        config.insert(QLatin1String(key), station->enabled(key));
+    if (!save(next, activeId_, error))
+        return false;
+    for (qsizetype i = 0; i < stations_.size(); ++i)
+        stations_[i]->configure(next[i]);
+    emit changed();
+    return true;
+}
+
 bool StationManager::remove(const QString &id, QString *error) {
     Station *station = byId(id);
     if (!station || station->primary()) {

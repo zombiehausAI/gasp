@@ -333,7 +333,11 @@ Flickable {
                                : delegate.cardId === "card-event-scheduler" ? schedule
                                : delegate.cardId === "card-stream-relay" ? relay
                                : delegate.cardId === "card-voice-fx" ? voice
-                               : delegate.cardId === "card-plugins" ? extensions : pending
+                               : delegate.cardId === "card-plugins" ? extensions
+                               : delegate.cardId === "card-station-manager" ? channels
+                               : delegate.cardId === "card-network-access" ? network
+                               : delegate.cardId === "card-rotation-rules" ? binsCard
+                               : delegate.cardId === "card-voice-tracking" ? voiceTracking : pending
             }
         }
         onItemAdded: Qt.callLater(board.arrange)
@@ -345,6 +349,10 @@ Flickable {
     Component { id: relay; RelayCard { client: board.client } }
     Component { id: voice; VoiceCard { client: board.client } }
     Component { id: extensions; PluginsCard { client: board.client } }
+    Component { id: channels; StationsCard { client: board.client } }
+    Component { id: network; NetworkCard { client: board.client } }
+    Component { id: binsCard; RotationCard { client: board.client } }
+    Component { id: voiceTracking; VoiceTrackCard { client: board.client } }
     Component { id: vu; VuCard { client: board.client } }
     Component { id: mixer; MixerCard { client: board.client } }
     Component { id: equaliser; EqCard { client: board.client } }

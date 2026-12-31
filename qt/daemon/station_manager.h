@@ -30,6 +30,7 @@ public:
 
     bool select(const QString &id, QString *error);
     Station *add(QString *error);
+    bool makePrimary(const QString &id, QString *error);
     bool update(const QString &id, const QJsonObject &changes, QString *error);
     bool remove(const QString &id, QString *error);
     bool updateProfile(const QJsonObject &changes, QString *error);

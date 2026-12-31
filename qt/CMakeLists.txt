@@ -20,6 +20,9 @@ add_library(gaspcore STATIC
     daemon/automation.cpp
     daemon/ingest.cpp
     daemon/relays.cpp
+    daemon/network.cpp
+    daemon/rotation.cpp
+    daemon/voice_tracks.cpp
     daemon/plugins.cpp
     daemon/voicefx.cpp
     daemon/audio_source.cpp
@@ -89,7 +92,9 @@ if(Qt6Quick_FOUND)
                   ui/qml/MediaCard.qml
                   ui/qml/AuditionStrip.qml ui/qml/ProfileMenu.qml ui/qml/RemotesDialog.qml ui/qml/PollCard.qml ui/qml/BrandingCard.qml ui/qml/ColumnsMenu.qml
                   ui/qml/ListenersCard.qml ui/qml/WatchdogCard.qml ui/qml/SchedulerCard.qml ui/qml/RelayCard.qml
-                  ui/qml/VoiceCard.qml ui/qml/PluginsCard.qml)
+                  ui/qml/VoiceCard.qml ui/qml/PluginsCard.qml
+                  ui/qml/Clipboard.qml ui/qml/StationsCard.qml ui/qml/NetworkCard.qml ui/qml/RotationCard.qml
+                  ui/qml/VoiceTrackCard.qml)
     target_include_directories(gaspui PUBLIC ui)
     target_link_libraries(gaspui PUBLIC Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 

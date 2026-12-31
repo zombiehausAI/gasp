@@ -114,6 +114,12 @@ private slots:
         control.setRelays(&relays);
         Plugins plugins(stations, profile);
         control.setPlugins(&plugins);
+        Network network(profile, 9696);
+        control.setNetwork(&network);
+        Rotation rotation(stations, profile, library, playlists);
+        control.setRotation(&rotation);
+        VoiceTracks voiceTracks(stations, dir.path());
+        control.setVoiceTracks(&voiceTracks);
         QVERIFY(control.listenLocal(dir.filePath("run/control.sock")));
 
         QStringList warnings;
@@ -351,6 +357,13 @@ private slots:
         find(window->contentItem(), "relayUrl")->setProperty("text", "http://127.0.0.1:9/stream");
         activate("addRelay");
         QTRY_COMPARE(relays.describe().value("relays").toArray().size(), 1);
+
+        // Channels, network, rotation and voice tracks.
+        for (const char *card : {"card-station-manager", "card-network-access", "card-rotation-rules", "card-voice-tracking"})
+            QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, card)));
+        QTRY_VERIFY(find(window->contentItem(), "upnp"));
+        QTRY_VERIFY(find(window->contentItem(), "rotationEntry"));
+        QTRY_VERIFY(find(window->contentItem(), "record"));
 
         // Voice effects and plugins.
         for (const char *card : {"card-voice-fx", "card-plugins"})

@@ -154,6 +154,18 @@ void Player::enqueue(QList<Track> tracks) {
         play(queue_.first().id);
 }
 
+void Player::enqueueNext(Track track) {
+    if (queue_.size() >= kMaxQueue)
+        return;
+    track.id = QUuid::createUuid().toString(QUuid::Id128);
+    const int current = indexOf(currentId_);
+    const bool wasEmpty = queue_.isEmpty();
+    queue_.insert(current < 0 ? 0 : current + 1, track);
+    edited();
+    if (wasEmpty && state_ == Stopped)
+        play(track.id);
+}
+
 void Player::remove(const QStringList &ids) {
     const QSet<QString> gone(ids.begin(), ids.end());
     if (gone.contains(currentId_))

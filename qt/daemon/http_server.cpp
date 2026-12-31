@@ -1,5 +1,6 @@
 #include "http_server.h"
 #include "ingest.h"
+#include "network.h"
 #include "art.h"
 #include "themes.h"
 
@@ -80,6 +81,11 @@ void HttpServer::accept() {
 }
 
 void HttpServer::handle(QTcpSocket *socket, const Request &request) {
+    if (profile_.value("RestrictToLocalNetwork").toBool()
+        && !isLocalAddress(QHostAddress(clientAddress(socket, request)))) {
+        reply(socket, request, 403, "text/plain", "This station is only for its own network");
+        return;
+    }
     if (request.method == "OPTIONS") {
         // Content-Type is not allowed across origins, so other web sites cannot post as their visitors.
         reply(socket, request, 200, {}, {},

@@ -19,6 +19,7 @@
 #include <QSslSocket>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUdpSocket>
 
 #include <csignal>
 
@@ -1181,6 +1182,130 @@ private slots:
         QVERIFY2(plugins.enable("echo", false, &error), qPrintable(error));
         QCOMPARE(plugin().value("running").toBool(), false);
         QCOMPARE(plugin().value("enabled").toBool(), false);
+    }
+
+    void makesAnotherStationPrimary() {
+        Fixture f;
+        QString error;
+        Station *other = f.stations.add(&error);
+        QVERIFY2(other, qPrintable(error));
+        QVERIFY(f.stations.update(other->id(), {{"AudioFormat", "Opus"}, {"EnableChat", false}}, &error));
+        const QString id = other->id();
+        QVERIFY2(f.stations.makePrimary(id, &error), qPrintable(error));
+        QCOMPARE(f.stations.primary()->id(), id);
+        // Reloaded, it is still the primary and still sounds the same.
+        Profile again(f.dir.path());
+        QVERIFY(again.load(&error));
+        StationManager reloaded(again, f.targets, [](const Capture &) { return std::make_unique<ToneSource>(); });
+        QCOMPARE(reloaded.primary()->id(), id);
+        QCOMPARE(reloaded.primary()->format(), "Opus");
+        QVERIFY(!reloaded.primary()->enabled("EnableChat"));
+    }
+
+    void mapsThePortOnAFakeRouter() {
+        QTemporaryDir dir;
+        Profile profile(dir.path());
+        QStringList actions;
+        QTcpServer router;
+        QVERIFY(router.listen(QHostAddress::LocalHost, 0));
+        connect(&router, &QTcpServer::newConnection, this, [&] {
+            QTcpSocket *socket = router.nextPendingConnection();
+            http::serve(socket, 65536, [&, socket](const http::Request &r) {
+                QByteArray body = "<r/>";
+                const QByteArray action = r.headers.value("soapaction");
+                if (r.url.path() == "/desc.xml")
+                    body = "<root><device><serviceList><service>"
+                           "<serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>"
+                           "<controlURL>/ctl</controlURL></service></serviceList></device></root>";
+                else
+                    actions << QString::fromLatin1(action.mid(action.indexOf('#') + 1).chopped(1));
+                if (action.contains("GetExternalIPAddress"))
+                    body = "<r><NewExternalIPAddress>203.0.113.9</NewExternalIPAddress></r>";
+                http::reply(socket, r, 200, "text/xml", body);
+            });
+        });
+        QUdpSocket discovery;
+        QVERIFY(discovery.bind(QHostAddress::LocalHost, 0));
+        connect(&discovery, &QUdpSocket::readyRead, this, [&] {
+            QByteArray data(2000, 0);
+            QHostAddress from;
+            quint16 port = 0;
+            discovery.readDatagram(data.data(), data.size(), &from, &port);
+            discovery.writeDatagram("HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:" + QByteArray::number(router.serverPort())
+                                        + "/desc.xml\r\n\r\n", from, port);
+        });
+
+        Network network(profile, 9999);
+        network.searchAddress = QHostAddress(QHostAddress::LocalHost);
+        network.searchPort = discovery.localPort();
+        network.update();
+        QCOMPARE(network.describe("stream").value("status").toString(), "off"); // not unless asked
+        bool restart = false;
+        QString error;
+        QVERIFY2(network.change({{"upnp", true}}, &restart, &error), qPrintable(error));
+        QTRY_COMPARE(network.describe("stream").value("internet").toString(), "http://203.0.113.9:9999");
+        QCOMPARE(network.describe("stream").value("stream").toString(), "http://203.0.113.9:9999/stream");
+        QVERIFY(network.change({{"upnp", false}}, &restart, &error));
+        QTRY_COMPARE(actions, (QStringList{"AddPortMapping", "GetExternalIPAddress", "DeletePortMapping"}));
+
+        QVERIFY(network.change({{"customUrl", "https://radio.example.org:8443/"}, {"reverseProxy", true},
+                                {"https", true}, {"port", 9000}}, &restart, &error));
+        QVERIFY(restart);
+        QCOMPARE(network.describe("s").value("internet").toString(), "https://radio.example.org");
+        QVERIFY(!network.change({{"port", 80}}, &restart, &error));
+        QVERIFY(isLocalAddress(QHostAddress("192.168.1.4")) && isLocalAddress(QHostAddress("::ffff:10.0.0.1")));
+        QVERIFY(!isLocalAddress(QHostAddress("203.0.113.9")) && !isLocalAddress(QHostAddress("172.32.0.1")));
+    }
+
+    void keepsStrangersOutWhenAsked() {
+        Fixture f;
+        QString error;
+        QVERIFY(f.profile.store({{"RestrictToLocalNetwork", true}}, &error));
+        QVERIFY(fetch(f.server.port(), "/api/status").startsWith("HTTP/1.1 200"));
+        // Through a proxy on this machine, the visitor's address is what counts.
+        QVERIFY(post(f.server.port(), "/api/chat", "{}", "203.0.113.5").startsWith("HTTP/1.1 403"));
+    }
+
+    void schedulesAnHourAndRecordsVoiceTracks() {
+        Fixture f;
+        QString error;
+        QDir().mkpath(f.dir.filePath("music"));
+        for (const char *name : {"Alpha - One", "Beta - Two", "Gamma - Three"}) {
+            QFile file(f.dir.filePath(QString("music/") + name + ".wav"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray::fromHex("524946462400000057415645666d7420100000000100020044ac000010b102000400100064617461"
+                                           "00000000"));
+        }
+        Library library(f.dir.path());
+        QVERIFY(library.open(&error));
+        QVERIFY2(library.addFolder(f.dir.filePath("music"), &error), qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(!library.status().value("scanning").toBool()
+                                 && library.query({}, {}, "title", 0, 10).size() == 3, 8000);
+        Playlists playlists(f.dir.path(), library);
+        Rotation rotation(f.stations, f.profile, library, playlists);
+        QVERIFY(f.stations.update(f.station.id(), {{"SourceType", 1}}, &error));
+        QVERIFY(!rotation.change({{"generate", true}}, &error)); // nothing in the bins
+        for (const char *entry : {"Alpha - One", "Beta - Two", "Nobody - Nothing"})
+            QVERIFY(rotation.change({{"add", QJsonObject{{"bin", "heavy"}, {"track", entry}}}}, &error));
+        QVERIFY(rotation.change({{"add", QJsonObject{{"bin", "gold"}, {"track", "Gamma - Three"}}}}, &error));
+        QVERIFY2(rotation.change({{"generate", true}}, &error), qPrintable(error));
+        // Each song once: none may come round again within the hour.
+        QCOMPARE(f.station.player().queue().size(), 3);
+        QVERIFY(rotation.lastReport().contains("1 entries are not in the library"));
+        f.station.player().clear();
+
+        VoiceTracks tracks(f.stations, f.dir.path());
+        QVERIFY2(tracks.change({{"record", true}}, &error), qPrintable(error));
+        QVERIFY(!f.stations.microphone().live()); // recording is off air
+        QTRY_VERIFY_WITH_TIMEOUT(tracks.describe().value("seconds").toInt() >= 1, 5000);
+        QVERIFY2(tracks.change({{"record", false}}, &error), qPrintable(error));
+        const QString name = tracks.describe().value("recordings").toArray().first().toObject().value("name").toString();
+        QVERIFY(tracks.track(name).durationMs >= 1000);
+        QVERIFY(tracks.track("../" + name).path.isEmpty());
+        QVERIFY2(tracks.change({{"commit", name}}, &error), qPrintable(error));
+        QCOMPARE(f.station.player().queue().size(), 1);
+        QVERIFY(tracks.change({{"remove", name}}, &error));
+        QVERIFY(tracks.describe().value("recordings").toArray().isEmpty());
     }
 
     void onlyOneEngine() {

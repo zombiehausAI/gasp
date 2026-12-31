@@ -3,9 +3,12 @@
 #include "http.h"
 #include "library.h"
 #include "mpris.h"
+#include "network.h"
 #include "playlists.h"
 #include "plugins.h"
 #include "relays.h"
+#include "rotation.h"
+#include "voice_tracks.h"
 #include "station_manager.h"
 
 #include <QLocalServer>
@@ -27,6 +30,9 @@ public:
     void setAutomation(Automation *automation) { automation_ = automation; }
     void setRelays(Relays *relays) { relays_ = relays; }
     void setPlugins(Plugins *plugins) { plugins_ = plugins; }
+    void setNetwork(Network *network) { network_ = network; }
+    void setRotation(Rotation *rotation) { rotation_ = rotation; }
+    void setVoiceTracks(VoiceTracks *voiceTracks) { voiceTracks_ = voiceTracks; }
     // Plays one track to this machine's speakers only; it never reaches a station.
     Player &audition() { return audition_; }
     bool listenLocal(const QString &socketPath);
@@ -65,6 +71,9 @@ private:
     Automation *automation_ = nullptr;
     Relays *relays_ = nullptr;
     Plugins *plugins_ = nullptr;
+    Network *network_ = nullptr;
+    Rotation *rotation_ = nullptr;
+    VoiceTracks *voiceTracks_ = nullptr;
     ApiKeys &keys_;
     QLocalServer local_;
     std::unique_ptr<QTcpServer> tcp_;

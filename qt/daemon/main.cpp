@@ -247,6 +247,13 @@ int main(int argc, char **argv) {
             return 1;
         }
         control.setListenerPort(server.port());
+        gasp::Network network(profile, server.port());
+        control.setNetwork(&network);
+        network.update();
+        gasp::Rotation rotation(stations, profile, library, playlists);
+        control.setRotation(&rotation);
+        gasp::VoiceTracks voiceTracks(stations, dataDir);
+        control.setVoiceTracks(&voiceTracks);
         if (!control.listenLocal(cli.value("control-socket"))) {
             std::fprintf(stderr, "gaspd: cannot create the control socket %s\n", qPrintable(cli.value("control-socket")));
             return 1;

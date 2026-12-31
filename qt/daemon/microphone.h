@@ -26,8 +26,12 @@ public:
     void tap(); // releases, then toggles the latch or the mute
     bool configure(const QJsonObject &changes, QString *error); // mode, monitor, device, gain, lowCut, effect
     Output &monitor() { return monitor_; }
+    // Opens the microphone and reports what it hears as `recorded`, without putting it on air.
+    void setRecording(bool on);
+    bool recording() const { return recording_; }
 signals:
     void pcm(const QByteArray &frames);
+    void recorded(const QByteArray &frames);
     void changed();
 private:
     void update(); // opens, moves or closes the capture to match the state
@@ -42,6 +46,7 @@ private:
     QTimer hold_;
     bool held_ = false;
     bool latched_ = false;
+    bool recording_ = false;
     bool muted_ = true; // push-to-mute never starts live on its own
     double gain_ = 1;
     bool lowCut_ = true;

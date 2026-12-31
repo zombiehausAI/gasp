@@ -120,7 +120,7 @@ bool Microphone::configure(const QJsonObject &changes, QString *error) {
 void Microphone::update() {
     Capture wanted;
     QString problem;
-    if (live() || monitor_.isOpen()) {
+    if (live() || monitor_.isOpen() || recording_) {
         const QString device = profile_.text("SelectedMicrophoneId", "");
         const QJsonArray sources = targets_.current().value("sources").toArray();
         const bool present = std::any_of(sources.begin(), sources.end(),
@@ -160,6 +160,12 @@ void Microphone::update() {
     }
 }
 
+void Microphone::setRecording(bool on) {
+    recording_ = on;
+    update();
+    emit changed();
+}
+
 void Microphone::take(const QByteArray &frames) {
     QByteArray out = frames.left(frames.size() / kFrameBytes * kFrameBytes);
     auto *samples = reinterpret_cast<qint16 *>(out.data());
@@ -184,6 +190,8 @@ void Microphone::take(const QByteArray &frames) {
     }
     level_ = peak / 32768.0;
     monitor_.write(out);
+    if (recording_)
+        emit recorded(out);
     if (live())
         emit pcm(out);
 }

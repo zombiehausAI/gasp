@@ -31,6 +31,7 @@ public:
     int revision() const { return revision_; } // changes when the queue does
 
     void enqueue(QList<Track> tracks); // starts playing if the queue was empty, as 1.x does
+    void enqueueNext(Track track); // right after the current one
     void remove(const QStringList &ids);
     void move(const QStringList &ids, bool toTop);
     void shuffleQueue();

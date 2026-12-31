@@ -210,6 +210,36 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
             }
         }
         ok(relays_->describe());
+    } else if (path == "/v1/network" && network_) {
+        if (post) {
+            QString reason;
+            bool restart = false;
+            if (!network_->change(QJsonDocument::fromJson(request.body).object(), &restart, &reason)) {
+                error(400, reason);
+                return;
+            }
+            if (restart)
+                QTimer::singleShot(200, this, &ControlServer::profileSwitched); // after the reply is sent
+        }
+        ok(network_->describe(stations_.active()->mount()));
+    } else if (path == "/v1/rotation" && rotation_) {
+        if (post) {
+            QString reason;
+            if (!rotation_->change(QJsonDocument::fromJson(request.body).object(), &reason)) {
+                error(400, reason);
+                return;
+            }
+        }
+        ok(rotation_->describe());
+    } else if (path == "/v1/voicetracks" && voiceTracks_) {
+        if (post) {
+            QString reason;
+            if (!voiceTracks_->change(QJsonDocument::fromJson(request.body).object(), &reason)) {
+                error(400, reason);
+                return;
+            }
+        }
+        ok(voiceTracks_->describe());
     } else if (path == "/v1/plugins" && plugins_) {
         if (post) {
             const QJsonObject body = QJsonDocument::fromJson(request.body).object();
@@ -441,6 +471,8 @@ void ControlServer::station(QIODevice *socket, const http::Request &request) {
         station->stop();
     else if (action == "select" && post)
         done = stations_.select(id, &reason);
+    else if (action == "primary" && post)
+        done = stations_.makePrimary(id, &reason);
     else if (action.isEmpty() && request.method == "DELETE")
         done = stations_.remove(id, &reason);
     else if (action.isEmpty() && request.method == "PATCH")
@@ -616,7 +648,9 @@ void ControlServer::auditionRoutes(QIODevice *socket, const http::Request &reque
         const QString action = body.value("action").toString();
         if (action == "start") {
             QList<Track> tracks;
-            if (body.contains("track")) {
+            if (body.contains("recording") && voiceTracks_) {
+                tracks = {voiceTracks_->track(body.value("recording").toString())};
+            } else if (body.contains("track")) {
                 tracks = library_.byIds({body.value("track").toString()});
             } else if (const Station *station = stations_.byId(body.value("station").toString())) {
                 for (const Track &track : station->player().queue()) {
