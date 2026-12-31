@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 add_compile_options(-Wall -Wextra)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Test)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network DBus Test)
 find_package(Qt6 6.8 COMPONENTS Gui Widgets Qml Quick QuickControls2) # the UI; optional
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
@@ -34,11 +34,12 @@ add_library(gaspcore STATIC
     daemon/microphone.cpp
     daemon/sound.cpp
     daemon/social.cpp
+    daemon/mpris.cpp
     daemon/soundboard.cpp
     daemon/playlists.cpp
     daemon/track.cpp)
 target_include_directories(gaspcore PUBLIC daemon)
-target_link_libraries(gaspcore PUBLIC Qt6::Core Qt6::Network PRIVATE PkgConfig::PIPEWIRE PkgConfig::LIBS)
+target_link_libraries(gaspcore PUBLIC Qt6::Core Qt6::Network Qt6::DBus PRIVATE PkgConfig::PIPEWIRE PkgConfig::LIBS)
 target_compile_definitions(gaspcore PUBLIC GASP_VERSION="${PROJECT_VERSION}")
 
 # The listener page is shared with the 1.x server and served unchanged.

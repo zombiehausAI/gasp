@@ -1,7 +1,7 @@
 # gasp 2.0 (Qt/C++), in development
 
 Needs CMake, a C++20 compiler, Qt 6.8+ (Core, Network, Test; for the console also Quick and
-QuickControls2), libpipewire-0.3, SQLite (with FTS5), TagLib 2 and ffmpeg.
+QuickControls2), libpipewire-0.3, SQLite (with FTS5), TagLib and ffmpeg.
 
 Use [`../gasp.sh`](../gasp.sh) from the repository root:
 

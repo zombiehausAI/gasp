@@ -2,6 +2,9 @@
 #include "http_server.h"
 #include "instance_lock.h"
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVirtualObject>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -82,6 +85,26 @@ bool makeTone(const QString &path, double seconds) {
     return QProcess::execute("ffmpeg", {"-v", "error", "-f", "lavfi", "-i",
                                         "sine=frequency=440:duration=" + QString::number(seconds), path}) == 0;
 }
+
+// Stands for a media player on a private bus.
+class FakePlayer : public QDBusVirtualObject {
+public:
+    QString title = "Outside Song";
+    QStringList calls;
+    QString introspect(const QString &) const override { return {}; }
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &bus) override {
+        if (message.member() == "GetAll") {
+            const QVariantMap metadata{{"xesam:title", title}, {"xesam:artist", QStringList{"Band"}},
+                                       {"mpris:length", qlonglong(200'000'000)}};
+            bus.send(message.createReply(QVariant(QVariantMap{
+                {"PlaybackStatus", "Playing"}, {"Metadata", metadata}, {"Position", qlonglong(5'000'000)}})));
+            return true;
+        }
+        calls << message.member();
+        bus.send(message.createReply());
+        return true;
+    }
+};
 
 } // namespace
 
@@ -603,6 +626,58 @@ private slots:
         QVERIFY(fetch(port, "/api/history").contains("\"title\":\"one\""));
         QVERIFY(f.stations.update(id, {{"EnableSongHistory", false}}, &error));
         QVERIFY(!fetch(port, "/api/history").contains("\"title\""));
+    }
+
+    void nowPlayingPrefersTheRightPlayer() {
+        const QString prefix = "org.mpris.MediaPlayer2.";
+        const QList<Mpris::Player> players{
+            {prefix + "firefox.instance_1", "Playing", "A private video", "", ""},
+            {prefix + "spotify", "Paused", "Paused Song", "", ""},
+            {prefix + "vlc", "Stopped", "Old", "", ""},
+            {prefix + "mpv", "Playing", "My Station", "", ""}};
+        QCOMPARE(Mpris::choose(players, {}, {"My Station"}, {}), 0); // playing wins; our own page is ignored
+        QCOMPARE(Mpris::choose(players, "spotify", {}, {}), 1);      // only the captured application
+        QCOMPARE(Mpris::choose(players, "Firefox", {}, {}), 0);
+        QCOMPARE(Mpris::choose(players, "vlc", {}, {}), -1);
+        QCOMPARE(Mpris::choose(players, "obs", {}, {}), -1);
+    }
+
+    void nowPlayingComesFromTheSessionBus() {
+        QProcess daemon;
+        daemon.start("dbus-daemon", {"--session", "--nofork", "--print-address"});
+        if (!daemon.waitForStarted() || !daemon.waitForReadyRead(5000))
+            QSKIP("dbus-daemon is not available");
+        const QString address = QString::fromLatin1(daemon.readLine()).trimmed();
+        {
+            QDBusConnection theirs = QDBusConnection::connectToBus(address, "player");
+            QDBusConnection ours = QDBusConnection::connectToBus(address, "gasp");
+            QVERIFY(theirs.isConnected() && ours.isConnected());
+            FakePlayer player;
+            QVERIFY(theirs.registerVirtualObject("/org/mpris/MediaPlayer2", &player));
+            QVERIFY(theirs.registerService("org.mpris.MediaPlayer2.fake"));
+
+            Fixture f;
+            QString error;
+            QVERIFY(f.station.start(&error)); // captures the system mix
+            Mpris mpris(f.stations, ours);
+            mpris.poll();
+            QTRY_COMPARE(f.station.onAir().value_or(Station::OnAir{}).track.title, "Outside Song");
+            QVERIFY(fetch(f.server.port(), "/api/metadata").contains("\"artist\":\"Band\""));
+            QCOMPARE(f.stations.social().history(f.station.id(), 5).size(), 1);
+            QVERIFY(mpris.control(f.station, "next", &error));
+            QTRY_COMPARE(player.calls, QStringList{"Next"});
+
+            // Capturing another application: nothing from this player, at once.
+            QVERIFY(f.stations.update(f.station.id(), {{"SourceType", 0}, {"TargetProcessName", "other"}}, &error));
+            QVERIFY(!f.station.onAir());
+            mpris.poll();
+            QTest::qWait(200);
+            QVERIFY(!f.station.onAir());
+        }
+        QDBusConnection::disconnectFromBus("player");
+        QDBusConnection::disconnectFromBus("gasp");
+        daemon.kill();
+        daemon.waitForFinished();
     }
 
     void onlyOneEngine() {

@@ -128,10 +128,11 @@ Station *StationManager::create(const QJsonObject &config) {
     connect(station, &Station::changed, this, &StationManager::changed);
     connect(&station->hub(), &BroadcastHub::liveChanged, this, &StationManager::changed);
     const auto playing = [this, station] {
-        const Track *track = station->onAir();
-        social_.nowPlaying(station->id(), track ? track->title : QString(), track ? track->artist : QString(),
-                           track ? track->album : QString());
+        const Track track = station->onAir().value_or(Station::OnAir{}).track;
+        social_.nowPlaying(station->id(), track.title, track.artist, track.album);
     };
+    connect(station, &Station::outsideChanged, station, playing);
+    connect(station, &Station::outsideChanged, this, &StationManager::changed);
     connect(&station->player(), &Player::changed, station, playing);
     connect(&station->hub(), &BroadcastHub::liveChanged, station, playing);
     return station;
@@ -310,7 +311,13 @@ void StationManager::startAll() {
 }
 
 QJsonObject StationManager::describe(const Station &station) const {
-    return {{"id", station.id()},
+    const Station::OnAir now = station.onAir().value_or(Station::OnAir{});
+    // For the built-in player, clients follow the more detailed "player" event.
+    const bool outside = station.sourceType() != SourceType::Player;
+    return {{"nowTitle", outside ? now.track.title : QString()},
+            {"nowArtist", outside ? now.track.artist : QString()},
+            {"nowPlaying", outside && now.playing},
+            {"id", station.id()},
             {"name", station.name()},
             {"mount", station.mount()},
             {"primary", station.primary()},

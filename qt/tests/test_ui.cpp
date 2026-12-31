@@ -232,6 +232,26 @@ private slots:
             window->grabWindow().save(shot + ".chat.png");
         }
 
+        // Many stations scroll within the bar and keep their place when something changes.
+        for (int i = 0; i < 38; ++i)
+            QVERIFY2(stations.add(&error), qPrintable(error));
+        QTRY_COMPARE(client->state().value("stations").toList().size(), 40);
+        QQuickItem *scroller = find(window->contentItem(), "stationScroller");
+        QVERIFY(scroller);
+        QTRY_VERIFY(scroller->property("contentHeight").toDouble() > scroller->height());
+        QVERIFY(scroller->height() <= 3 * 34 + 2 * 8);
+        scroller->setProperty("contentY", 40);
+        QVERIFY(stations.update(station.id(), {{"Name", "Renamed"}}, &error));
+        QTRY_COMPARE(client->state().value("stations").toList().first().toMap().value("name").toString(), "Renamed");
+        QTest::qWait(200);
+        QCOMPARE(scroller->property("contentY").toDouble(), 40);
+        if (!shot.isEmpty()) {
+            window->resize(1400, 900);
+            board->setProperty("contentY", 0);
+            QTest::qWait(900);
+            window->grabWindow().save(shot + ".stations.png");
+        }
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 };

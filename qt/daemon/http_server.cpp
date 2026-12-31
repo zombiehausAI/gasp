@@ -300,11 +300,11 @@ QJsonObject HttpServer::stats(Station &station) const {
 }
 
 QJsonObject HttpServer::metadata(Station &station) const {
-    const Player &player = station.player();
-    if (const Track *track = station.onAir()) {
-        return {{"type", "metadata"}, {"title", track->title}, {"artist", track->artist}, {"album", track->album},
-                {"hasArt", false}, {"albumArtUrl", ""}, {"duration", track->durationMs / 1000.0},
-                {"position", player.positionMs() / 1000.0}, {"isPlaying", player.state() == Player::Playing}};
+    if (const auto now = station.onAir()) {
+        return {{"type", "metadata"}, {"title", now->track.title}, {"artist", now->track.artist},
+                {"album", now->track.album}, {"hasArt", false}, {"albumArtUrl", ""},
+                {"duration", now->track.durationMs / 1000.0}, {"position", now->positionMs / 1000.0},
+                {"isPlaying", now->playing}};
     }
     return {{"type", "metadata"}, {"title", stationName(station)}, {"artist", "Live"}, {"album", ""},
             {"hasArt", false}, {"albumArtUrl", ""}, {"duration", 0}, {"position", 0}, {"isPlaying", station.live()}};

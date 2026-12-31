@@ -8,6 +8,8 @@ Type=simple
 ExecStart=__EXEC_PATH__
 Restart=on-failure
 RestartSec=3
+# One per listener; the usual 1024 would cap the audience at about a thousand.
+LimitNOFILE=65536
 
 [Install]
 WantedBy=default.target

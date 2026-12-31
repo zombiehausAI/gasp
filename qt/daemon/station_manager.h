@@ -15,7 +15,7 @@ namespace gasp {
 class StationManager : public QObject {
     Q_OBJECT
 public:
-    static constexpr int kMaxStations = 16;
+    static constexpr int kMaxStations = 256; // each live one costs under 1% of a core and about 16 MB
     StationManager(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent = nullptr);
 
     Microphone &microphone() { return microphone_; }

@@ -9,21 +9,18 @@ permissions:
 
 jobs:
   test:
-    name: Build & Test
+    name: Build, Test & Package
     runs-on: ubuntu-latest
+    # The oldest system releases support; the archive built here also runs on newer ones.
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - name: Install runtime tools
+      - name: Lint scripts
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg pulseaudio-utils shellcheck
-      - name: Lint install script
-        run: shellcheck -S warning gasp.sh packaging/install.sh build-installer.sh
-      - name: Build & test
-        run: |
-          chmod +x gasp.sh
-          ./gasp.sh build
-          ./gasp.sh test
+          apt-get update -qq && apt-get install -y -qq shellcheck curl > /dev/null
+          shellcheck -S warning gasp.sh packaging/install.sh packaging/portable.sh build-installer.sh
+      - name: Build, test and package
+        run: bash gasp.sh package

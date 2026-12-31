@@ -18,7 +18,7 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET `/_gasp/whoami` | | `{gasp, version}` |
 | GET `/v1/state` | | `{live, listeners, port, profile, activeStationId, stations}` (stations below) |
 | POST `/v1/broadcast/start`, `/stop` | | Starts or stops the active station; returns state |
-| POST `/v1/stations` | | Adds a station (up to 16) |
+| POST `/v1/stations` | | Adds a station (up to 256) |
 | PATCH `/v1/stations/{id}` | Any subset of the station's profile fields, e.g. `MountPoint`, `SourceType`, `TargetProcessName`, `CaptureDeviceId`, `AudioFormat`, `Bitrate` | Changes its settings |
 | DELETE `/v1/stations/{id}` | | Removes it; the primary station stays |
 | POST `/v1/stations/{id}/start`, `/stop`, `/select` | | Starts, stops or makes it the active station |
@@ -42,6 +42,7 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET, POST `/v1/chat` | `station` (default: active) and one of `{send}`, `{delete: id}`, `{clear: true}`, `{ban: message id}`, `{unban: userId}`, `{block: word}`, `{unblock: word}` | `{station, enabled, messages, blacklist, bans}` |
 | GET, POST `/v1/requests` | `station`, `action` (`accept`, `decline`, `up`, `down`, `remove`, `clear`), `id` | `{station, enabled, items}` |
 | GET, POST `/v1/history` | `station` and one of `{remove: id}`, `{clear: true}`, `{resetReactions: true}` | `{station, enabled, items, reactions}` |
+| POST `/v1/nowplaying` | `action` (`playpause`, `next`, `previous`) | Controls the application the active station is showing; state |
 | GET, PUT `/v1/layout` | `{columns, collapsed}` | Card layout, stored in the profile |
 | GET `/v1/profile` | | Editable settings, named as in the profile file |
 | PATCH `/v1/profile` | Any subset | Applied together or not at all |
@@ -50,7 +51,8 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`
 (why a live station is silent or cannot start) and its `SourceType`, `TargetProcessName`,
 `CaptureDeviceId`, `AudioFormat`, `Bitrate`, `EnableChat`, `EnableSongRequests` and
-`EnableSongHistory` (change them with PATCH on the station).
+`EnableSongHistory` (change them with PATCH on the station). For stations not using the
+built-in player, `nowTitle`, `nowArtist` and `nowPlaying` come from MPRIS.
 
 ## Listener port
 

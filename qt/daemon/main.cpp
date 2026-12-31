@@ -91,6 +91,9 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName("gaspd");
     QCoreApplication::setApplicationVersion(GASP_VERSION);
+    // A release archive brings ffmpeg and pacat along.
+    if (const QString tools = QCoreApplication::applicationDirPath() + "/tools"; QDir(tools).exists())
+        qputenv("PATH", QFile::encodeName(tools) + ':' + qgetenv("PATH"));
 
     const QStringList arguments = app.arguments().mid(1);
     if (arguments.value(0) == "key" || arguments.value(0) == "admin") {
@@ -174,6 +177,9 @@ int main(int argc, char **argv) {
         else if (adminBind.isNull() || !control.listenTcp(adminBind, static_cast<quint16>(admin.port)))
             std::fprintf(stderr, "gaspd: remote management failed to start on %s:%d\n", qPrintable(admin.bind), admin.port);
     }
+    gasp::Mpris mpris(stations, QDBusConnection::sessionBus());
+    control.setMpris(&mpris);
+    mpris.start();
     targets.watch();
     // The launcher leaves this file so that opening the console does not put anyone on air.
     if (!cli.isSet("off-air") && !QFile::exists(QFileInfo(cli.value("control-socket")).path() + "/off-air"))

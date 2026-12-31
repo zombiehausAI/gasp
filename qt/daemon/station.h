@@ -10,6 +10,7 @@
 #include <QJsonObject>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace gasp {
@@ -43,8 +44,14 @@ public:
     BroadcastHub &hub() { return hub_; }
     Player &player() { return player_; }
     const Player &player() const { return player_; }
-    // The player's track while it is part of the broadcast, else null.
-    const Track *onAir() const { return live() && player_.state() != Player::Stopped ? player_.current() : nullptr; }
+    // The song in the broadcast, if it is known: the built-in player's, or what Mpris reported.
+    struct OnAir {
+        Track track;
+        qint64 positionMs = 0;
+        bool playing = false;
+    };
+    std::optional<OnAir> onAir() const;
+    void setOutside(const std::optional<Track> &track, qint64 positionMs = 0, bool playing = false);
     // A listener feature (EnableChat and the like); on unless switched off.
     bool enabled(const char *key) const { return config_.value(key).toBool(true); }
     // Applies new settings, restarting the encoder or the capture only if they are affected.
@@ -63,6 +70,7 @@ public:
     double levelRight() const { return right_; }
 signals:
     void changed();
+    void outsideChanged(); // the song another application is playing
 private:
     bool encoderSettings(Format *format, QString *error) const;
     void openSource();
@@ -82,6 +90,8 @@ private:
     QTimer silence_;
     QElapsedTimer sinceAudio_;
     QString problem_;
+    std::optional<OnAir> outside_;
+    QElapsedTimer outsideAt_;
     QByteArray mic_, effects_;
     Dsp dsp_;
     std::vector<float> buffer_;

@@ -488,4 +488,6 @@ scratch/*
 
 Castium_todo.txt
 
-assets/*dist/gasp-v*
+assets/*
+dist/gasp-v*
+dist/install.sh

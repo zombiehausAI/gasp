@@ -12,10 +12,16 @@ Column {
     spacing: 8
     width: parent ? parent.width : 0
 
+    // The station being shown, and whether its song comes from another application.
+    readonly property var station: (client.state.stations || []).find(s => s.id === client.state.activeStationId) || ({})
+    readonly property bool outside: station.SourceType !== undefined && station.SourceType !== 1
+
     function send(body) { client.call("POST", "/v1/history", {}, Object.assign({ station: info.station }, body)) }
     function control(action, extra) {
         client.call("POST", "/v1/stations/" + player.station + "/player", {}, Object.assign({ action: action }, extra || {}))
     }
+    function remote(action) { client.call("POST", "/v1/nowplaying", {}, { action: action }) }
+    readonly property bool usable: !outside || !!station.nowTitle
     function clock(ms) {
         const s = Math.max(0, Math.floor(ms / 1000))
         return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
@@ -26,12 +32,14 @@ Column {
         elide: Text.ElideRight
         font.pixelSize: 14
         font.weight: Font.Bold
-        text: root.player.title || "Nothing playing"
+        objectName: "nowTitle"
+        text: (root.outside ? root.station.nowTitle : root.player.title) || "Nothing playing"
     }
-    PlainText { width: parent.width; elide: Text.ElideRight; color: Theme.muted; text: root.player.artist || "" }
+    PlainText { width: parent.width; elide: Text.ElideRight; color: Theme.muted
+        text: (root.outside ? root.station.nowArtist : root.player.artist) || "" }
 
     ParamSlider {
-        visible: (root.player.duration || 0) > 0
+        visible: !root.outside && (root.player.duration || 0) > 0
         label: root.clock(root.player.position || 0)
         unit: ""
         from: 0
@@ -43,12 +51,14 @@ Column {
     }
     Row {
         spacing: 6
-        GButton { text: "⏮"; onClicked: root.control("previous") }
+        GButton { text: "⏮"; enabled: root.usable; onClicked: root.outside ? root.remote("previous") : root.control("previous") }
         GButton {
-            text: root.player.state === "playing" ? "⏸" : "▶"
-            onClicked: root.control(root.player.state === "playing" ? "pause" : "play")
+            readonly property bool playing: root.outside ? root.station.nowPlaying === true : root.player.state === "playing"
+            text: playing ? "⏸" : "▶"
+            enabled: root.usable
+            onClicked: root.outside ? root.remote("playpause") : root.control(playing ? "pause" : "play")
         }
-        GButton { text: "⏭"; onClicked: root.control("next") }
+        GButton { text: "⏭"; enabled: root.usable; onClicked: root.outside ? root.remote("next") : root.control("next") }
     }
 
     Row {

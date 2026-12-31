@@ -34,27 +34,28 @@
 
 ## What works
 
-- **Stations:** up to 16, each with its own mount point, in MP3 or AAC.
+- **Stations:** up to 256, each with its own mount point, in MP3 or AAC.
 - **Sources:** the system mix, one application, an audio device, or the built-in player.
 - **Music library:** folders, tags and indexed search, using the same database as 1.x.
 - **Player:** queue, crossfade, shuffle, repeat, saved playlists (the same files as 1.x) and local monitoring.
 - **Microphone:** push to talk or push to mute, ducking, gain, low cut and hear-myself.
 - **Sound:** DJ mixer with 3-band and 10-band EQ, broadcast processor and soundboard.
 - **Listeners:** the 1.x web player and direct stream URLs.
-- **Audience:** live chat with bans and blocked nicknames, song requests, reactions and recently played songs (from the built-in player).
+- **Audience:** live chat with bans and blocked nicknames, song requests, reactions and recently played songs.
+- **Now playing:** from the built-in player, or from media players and browsers (MPRIS) for stations capturing an application or the system mix, with play, pause and skip. A station capturing one application only ever shows that application's song.
 - **Console:** cards you can drag, collapse, add and remove; VU meters.
 - **Remote control:** a separate management port that needs an API key.
 
 ## Not there yet
 
-Published releases, TLS for remote control, profile switching, Icecast ingest, Opus and FLAC, fade in and out, audition, tag editing, cover art, now-playing information from other applications, chat emoji picker and nickname assignment, polls, voice effects, AI DJ, scheduler, relaying, themes and plugins. Cards for these show "Not built yet".
+Published releases, TLS for remote control, profile switching, Icecast ingest, Opus and FLAC, fade in and out, audition, tag editing, cover art, chat emoji picker and nickname assignment, polls, voice effects, AI DJ, scheduler, relaying, themes and plugins. Cards for these show "Not built yet".
 
 Capturing one application follows a single audio stream, so an application with several (such as a browser) is only partly captured.
 
-## Requirements
+## Requirements for building from source
 
 - Linux with **PipeWire**
-- **Qt 6.8+** (Base and Declarative), **libpipewire**, **SQLite** with FTS5, **TagLib 2**
+- **Qt 6.8+** (Base and Declarative), **libpipewire**, **SQLite** with FTS5, **TagLib**
 - **CMake**, a **C++20** compiler and `pkg-config`
 - At run time: **ffmpeg**, `pw-dump` (part of PipeWire) and `pacat` (for monitoring)
 
@@ -96,7 +97,7 @@ gaspctl run            # open the console (also in your application menu)
 
 Opening the console starts the daemon off air if it is not running. An installed gasp uses `~/.gasp` and port 9696. Installing 2.0 over 1.x asks first.
 
-The release archive is not self-contained: it uses your system's Qt and libraries, and `gaspctl doctor` lists what is missing.
+The release archive is self-contained: it brings Qt, FFmpeg and its other libraries. It needs x86-64 Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later), PipeWire, and for the console an ordinary desktop. `gaspctl doctor` lists anything missing. `./gasp.sh package` builds it on any distribution, inside its own Ubuntu 22.04 (about 2 GB, kept in `~/.cache/gasp-portable`).
 
 ### Remote control
 

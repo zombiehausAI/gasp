@@ -73,7 +73,7 @@ Development (data in ${DEV_DATA}, port ${DEV_PORT}):
   daemon [options]      build and run the daemon in the foreground
   run [options]         build and open the console for the development daemon
   key|admin ...         manage remote access of the development daemon
-  package               test, then make the release archive in dist/
+  package               make the self-contained release archive in dist/, testing it on the way
   clean                 delete qt/build
 
 Installed gasp:
@@ -117,7 +117,7 @@ pkg_hint() {
 check_deps() {
     local dir="${1:-}" missing=() tool binary lib
     for tool in ffmpeg pw-dump pacat; do
-        have "${tool}" || missing+=("${tool}")
+        [[ -n "${dir}" && -x "${dir}/tools/${tool}" ]] || have "${tool}" || missing+=("${tool}")
     done
     for binary in gasp gaspd; do
         [[ -n "${dir}" && -x "${dir}/${binary}" ]] || continue
@@ -209,19 +209,76 @@ cmd_dev() {
 
 cmd_package() {
     need_source package
-    cmd_test
     local version name
     version="$(tr -d '[:space:]' < "${SCRIPT_DIR}/VERSION")"
     name="gasp-v${version}-${PLATFORM}"
     WORK_DIR="$(mktemp -d)"
-    make_payload "${WORK_DIR}/${name}"
+    mkdir "${WORK_DIR}/${name}"
+    build_portable "${WORK_DIR}/${name}"
+    add_files "${WORK_DIR}/${name}"
     mkdir -p "${SCRIPT_DIR}/dist"
     tar -C "${WORK_DIR}" -czf "${SCRIPT_DIR}/dist/${name}.tar.gz" "${name}"
     (cd "${SCRIPT_DIR}/dist" && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
-    ok "dist/${name}.tar.gz (+ .sha256)"
+    cp "${SCRIPT_DIR}/gasp.sh" "${SCRIPT_DIR}/dist/install.sh" # to download on its own
+    ok "dist/${name}.tar.gz (+ .sha256) and dist/install.sh"
 }
 
-# Puts everything an installation needs into the directory $1.
+# Where the Ubuntu used for release builds is kept, with its downloads.
+PORTABLE_DIR="${GASP_PORTABLE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/gasp-portable}"
+UBUNTU_BASE="https://cdimage.ubuntu.com/ubuntu-base/releases/22.04/release"
+
+# Builds the self-contained programs and libraries into $1, on Ubuntu 22.04.
+build_portable() {
+    local out="$1"
+    if [[ "$(distro)" == *" ubuntu "* ]] && grep -q 'VERSION_ID="22.04"' /etc/os-release && (( EUID == 0 )); then
+        bash "${SCRIPT_DIR}/packaging/portable.sh" "${SCRIPT_DIR}" "${out}" "${PORTABLE_DIR}/cache"
+        return
+    fi
+    # Anywhere else: an Ubuntu of our own, entered without root through a user namespace.
+    have unshare || die "unshare is needed."
+    local root="${PORTABLE_DIR}/root" file want
+    local userns=(unshare --map-auto --map-root-user --mount --pid --fork)
+    "${userns[@]}" true 2>/dev/null \
+        || die "Unprivileged user namespaces are not available; run this in an Ubuntu 22.04 container instead."
+    if [[ ! -e "${root}/.complete" ]]; then
+        info "Fetching Ubuntu 22.04 for release builds into ${PORTABLE_DIR}"
+        mkdir -p "${PORTABLE_DIR}/root"
+        read -r want file < <(fetch_text "${UBUNTU_BASE}/SHA256SUMS" | awk '/base-amd64\.tar\.gz$/ {sub(/^\*/, "", $2); print $1, $2}' | sort -V -k2 | tail -n1)
+        [[ -n "${file}" ]] || die "Could not find the Ubuntu base image."
+        download "${UBUNTU_BASE}/${file}" "${PORTABLE_DIR}/${file}"
+        [[ "$(sha256sum "${PORTABLE_DIR}/${file}" | awk '{print $1}')" == "${want}" ]] || die "Checksum mismatch for ${file}."
+        "${userns[@]}" tar -xzf "${PORTABLE_DIR}/${file}" -C "${root}"
+        "${userns[@]}" touch "${root}/.complete"
+    fi
+    mkdir -p "${PORTABLE_DIR}/cache"
+    # The mounts exist only inside this namespace and go away with it.
+    "${userns[@]}" bash -c '
+        set -euo pipefail
+        root="$1" src="$2" out="$3" cache="$4"
+        mkdir -p "$root/src" "$root/out" "$root/cache"
+        mount --rbind /dev "$root/dev"
+        mount --rbind /sys "$root/sys"
+        mount -t proc proc "$root/proc"
+        mount -t tmpfs tmpfs "$root/tmp"
+        mount --bind "$src" "$root/src"
+        mount -o remount,bind,ro "$root/src"
+        mount --bind "$out" "$root/out"
+        mount --bind "$cache" "$root/cache"
+        cp /etc/resolv.conf "$root/etc/resolv.conf"
+        exec chroot "$root" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 \
+            bash /src/packaging/portable.sh /src /out /cache
+    ' portable "${root}" "${SCRIPT_DIR}" "${out}" "${PORTABLE_DIR}/cache"
+}
+
+# The scripts, launcher files and documents of an installation.
+add_files() {
+    local out="$1"
+    cp "${SCRIPT_DIR}/gasp.sh" "${SCRIPT_DIR}/VERSION" "${SCRIPT_DIR}/LICENSE" "${SCRIPT_DIR}/README.md" "${out}/"
+    cp "${SCRIPT_DIR}/packaging/"{gasp.desktop,gaspd.service,gasp.svg,gasp.png,install.sh} "${out}/"
+    chmod +x "${out}/gasp.sh" "${out}/install.sh"
+}
+
+# An installation built against this system's own libraries, for installing from source.
 make_payload() {
     local out="$1"
     [[ -x "${BUILD_DIR}/gasp" && -x "${BUILD_DIR}/gaspd" ]] || die "Both gasp and gaspd must have been built."
@@ -230,9 +287,7 @@ make_payload() {
     if have strip; then
         strip "${out}/gasp" "${out}/gaspd"
     fi
-    cp "${SCRIPT_DIR}/gasp.sh" "${SCRIPT_DIR}/VERSION" "${SCRIPT_DIR}/LICENSE" "${SCRIPT_DIR}/README.md" "${out}/"
-    cp "${SCRIPT_DIR}/packaging/"{gasp.desktop,gaspd.service,gasp.svg,gasp.png,install.sh} "${out}/"
-    chmod +x "${out}/gasp.sh" "${out}/install.sh"
+    add_files "${out}"
 }
 
 # ---------------------------------------------------------------- install and update

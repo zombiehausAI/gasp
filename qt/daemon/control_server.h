@@ -1,6 +1,7 @@
 #pragma once
 #include "http.h"
 #include "library.h"
+#include "mpris.h"
 #include "playlists.h"
 #include "station_manager.h"
 
@@ -17,6 +18,7 @@ public:
     ControlServer(StationManager &stations, Profile &profile, AudioTargets &targets, Library &library,
                   Playlists &playlists, ApiKeys &keys, QObject *parent = nullptr);
     void setListenerPort(quint16 port) { listenerPort_ = port; }
+    void setMpris(Mpris *mpris) { mpris_ = mpris; }
     bool listenLocal(const QString &socketPath);
     bool listenTcp(const QHostAddress &address, quint16 port);
     quint16 tcpPort() const { return tcp_.serverPort(); }
@@ -39,6 +41,7 @@ private:
     Library &library_;
     Playlists &playlists_;
     quint16 listenerPort_ = 0;
+    Mpris *mpris_ = nullptr;
     ApiKeys &keys_;
     QLocalServer local_;
     QTcpServer tcp_;

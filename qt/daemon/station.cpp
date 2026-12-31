@@ -56,6 +56,35 @@ QString Station::text(const char *key, const QString &fallback) const {
     return value.isEmpty() ? fallback : value;
 }
 
+std::optional<Station::OnAir> Station::onAir() const {
+    if (!live())
+        return std::nullopt;
+    if (sourceType() == SourceType::Player) {
+        const Track *track = player_.current();
+        if (!track || player_.state() == Player::Stopped)
+            return std::nullopt;
+        return OnAir{*track, player_.positionMs(), player_.state() == Player::Playing};
+    }
+    std::optional<OnAir> out = outside_;
+    if (out && out->playing)
+        out->positionMs += outsideAt_.elapsed();
+    return out;
+}
+
+void Station::setOutside(const std::optional<Track> &track, qint64 positionMs, bool playing) {
+    const bool same = track.has_value() == outside_.has_value()
+                      && (!track || (track->title == outside_->track.title && track->artist == outside_->track.artist
+                                     && track->album == outside_->track.album && playing == outside_->playing));
+    if (track) {
+        outside_ = OnAir{*track, positionMs, playing};
+        outsideAt_.start();
+    } else {
+        outside_.reset();
+    }
+    if (!same)
+        emit outsideChanged();
+}
+
 bool Station::encoderSettings(Format *format, QString *error) const {
     if (this->format() == "Mp3")
         *format = Format::Mp3;
@@ -102,6 +131,7 @@ void Station::stop() {
     left_ = right_ = 0;
     problem_.clear();
     hub_.setLive(false);
+    setOutside(std::nullopt);
     emit changed();
 }
 
@@ -158,6 +188,8 @@ void Station::configure(const QJsonObject &config) {
                           || config.value("TargetProcessName") != config_.value("TargetProcessName")
                           || config.value("CaptureDeviceId") != config_.value("CaptureDeviceId");
     config_ = config;
+    if (resource)
+        setOutside(std::nullopt);
     if (sourceType() != SourceType::Player)
         player_.stop(); // nobody would hear it
     if (wasLive && (recode || (resource && sourceType() == SourceType::Ingest))) {

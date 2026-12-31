@@ -15,7 +15,7 @@ namespace gasp {
 
 namespace {
 constexpr qsizetype kMaxBody = 256 * 1024;
-constexpr qint64 kMaxBacklogBytes = 256 * 1024;
+constexpr qint64 kMaxBacklogBytes = 4 * 1024 * 1024; // the state of 256 stations is large
 } // namespace
 
 ControlServer::ControlServer(StationManager &stations, Profile &profile, AudioTargets &targets, Library &library,
@@ -167,6 +167,13 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
             ok(state());
     } else if (path.startsWith("/v1/stations/")) {
         this->station(socket, request);
+    } else if (path == "/v1/nowplaying" && post) {
+        // Controls the application the selected station is showing.
+        QString reason = QStringLiteral("now-playing information is not available");
+        if (mpris_ && mpris_->control(*stations_.active(), QJsonDocument::fromJson(request.body).object().value("action").toString(), &reason))
+            ok(state());
+        else
+            error(400, reason);
     } else if (path == "/v1/chat" || path == "/v1/requests" || path == "/v1/history") {
         listenerRoutes(socket, request);
     } else if (path == "/v1/playlists") {
