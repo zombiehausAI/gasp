@@ -19,6 +19,8 @@ public:
                   Playlists &playlists, ApiKeys &keys, QObject *parent = nullptr);
     void setListenerPort(quint16 port) { listenerPort_ = port; }
     void setMpris(Mpris *mpris) { mpris_ = mpris; }
+    // Plays one track to this machine's speakers only; it never reaches a station.
+    Player &audition() { return audition_; }
     bool listenLocal(const QString &socketPath);
     bool listenTcp(const QHostAddress &address, quint16 port);
     quint16 tcpPort() const { return tcp_.serverPort(); }
@@ -27,6 +29,10 @@ private:
     void events(QIODevice *socket);
     void station(QIODevice *socket, const http::Request &request);
     void listenerRoutes(QIODevice *socket, const http::Request &request);
+    void auditionRoutes(QIODevice *socket, const http::Request &request);
+    void profileRoutes(QIODevice *socket, const http::Request &request);
+    void artRoute(QIODevice *socket, const http::Request &request);
+    QJsonObject auditionState() const;
     // Chat, requests or history of one station, with whether the feature is on.
     QJsonObject listenerState(const Station &station, Social::Kind kind) const;
     void libraryRoutes(QIODevice *socket, const http::Request &request);
@@ -34,6 +40,9 @@ private:
     QJsonObject playlistNames() const;
     QJsonObject playerState() const;
     Q_SIGNAL void layoutChanged();
+public:
+    Q_SIGNAL void profileSwitched(); // another profile was chosen: the engine must be rebuilt
+private:
     QJsonObject state() const;
     StationManager &stations_;
     Profile &profile_;
@@ -45,6 +54,7 @@ private:
     ApiKeys &keys_;
     QLocalServer local_;
     QTcpServer tcp_;
+    Player audition_;
 };
 
 } // namespace gasp

@@ -29,6 +29,19 @@ QJsonDocument readJson(const QString &path, bool *ok = nullptr) {
     return doc;
 }
 
+// Names that 1.x, and gasp itself, use for other files beside the profiles.
+bool reservedName(const QString &name) {
+    static const QStringList reserved{"settings", "crash", "active_profile", "api_keys", "admin",
+                                      "connections", "library_folders", "plugins_state", "song_reactions"};
+    return reserved.contains(name.toLower()) || name.startsWith("plugins_", Qt::CaseInsensitive)
+           || name.startsWith("song_", Qt::CaseInsensitive);
+}
+
+bool validName(const QString &name) {
+    static const QRegularExpression pattern(QStringLiteral("^[^./\\\\\\x00-\\x1f][^/\\\\\\x00-\\x1f]{0,63}$"));
+    return pattern.match(name).hasMatch() && !reservedName(name);
+}
+
 QByteArray sha256Hex(const QByteArray &data) {
     return QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
 }
@@ -58,6 +71,65 @@ bool writeJsonFile(const QString &path, const QJsonDocument &doc) {
 Profile::Profile(QString dataDir) : dataDir_(std::move(dataDir)) {}
 
 QString Profile::path() const { return dataDir_ + '/' + name_ + ".json"; }
+
+QStringList Profile::available() const {
+    QStringList names{QStringLiteral("Default")};
+    const QStringList files = QDir(dataDir_).entryList({"*.json"}, QDir::Files, QDir::Name | QDir::IgnoreCase);
+    for (const QString &file : files) {
+        const QString name = file.chopped(5);
+        if (names.contains(name) || !validName(name))
+            continue;
+        const QJsonObject data = readJson(dataDir_ + '/' + file).object();
+        if (data.contains("ProfileName") || data.contains("StationName"))
+            names.append(name);
+    }
+    return names;
+}
+
+bool Profile::choose(const QString &name, QString *error) {
+    if (!available().contains(name)) {
+        *error = QStringLiteral("no such profile");
+        return false;
+    }
+    QSaveFile file(dataDir_ + "/active_profile.txt");
+    QDir().mkpath(dataDir_);
+    if (!file.open(QIODevice::WriteOnly) || file.write(name.toUtf8()) < 0 || !file.commit()) {
+        *error = QStringLiteral("could not save the choice of profile");
+        return false;
+    }
+    return true;
+}
+
+bool Profile::copy(const QString &name, QString *error) {
+    if (!validName(name)) {
+        *error = QStringLiteral("that name cannot be used for a profile");
+        return false;
+    }
+    if (name.compare(name_, Qt::CaseInsensitive) == 0 || QFile::exists(dataDir_ + '/' + name + ".json")) {
+        *error = QStringLiteral("there is already a file of that name");
+        return false;
+    }
+    QJsonObject next = data_;
+    next.insert("ProfileName", name);
+    QDir().mkpath(dataDir_);
+    if (!writeJsonFile(dataDir_ + '/' + name + ".json", QJsonDocument(next))) {
+        *error = QStringLiteral("could not save the profile");
+        return false;
+    }
+    return true;
+}
+
+bool Profile::remove(const QString &name, QString *error) {
+    if (name == name_ || name == "Default" || !available().contains(name)) {
+        *error = QStringLiteral("this profile cannot be deleted");
+        return false;
+    }
+    if (!QFile::remove(dataDir_ + '/' + name + ".json")) {
+        *error = QStringLiteral("could not delete the profile");
+        return false;
+    }
+    return true;
+}
 
 bool Profile::load(QString *error) {
     QFile active(dataDir_ + "/active_profile.txt");

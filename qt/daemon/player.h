@@ -39,16 +39,20 @@ public:
     void play(const QString &id = {});
     void pause();
     void stop();
+    void halt(State state); // pauses or stops at once, without fading
     void next();
     void previous();
     void seek(qint64 ms);
     void replace(QList<Track> tracks); // stops; nothing plays until asked
+    // Changes what a queued track is announced as; the file is not touched.
+    bool retag(const QString &id, const QString &title, const QString &artist, const QString &album);
 
     Output &monitor() { return monitor_; } // hear it on this machine, on air or not
     const Output &monitor() const { return monitor_; }
     bool shuffle = false;
     int repeat = 0; // 0 off, 1 all, 2 one
     double crossfade = 3.5; // seconds; 0 is off
+    double fade = 1.5;      // seconds to fade in on play and out on pause or stop; 0 is off
 signals:
     void pcm(const QByteArray &frames);
     void changed(); // state, track or queue
@@ -60,6 +64,8 @@ private:
     void finishFade();
     void dropFade();
     void advance();
+    void fadeOut(State then);
+    void applyRamp(QByteArray &frames);
     int indexOf(const QString &id) const;
     int following(int index, bool automatic) const;
     void edited();
@@ -71,6 +77,9 @@ private:
     Output monitor_{QStringLiteral("gasp-local-monitor")};
     qint64 faded_ = 0; // bytes mixed into the running crossfade
     qint64 fadeBytes_ = 0;
+    double gain_ = 1;
+    int ramp_ = 0;          // +1 fading in, -1 fading out to after_
+    State after_ = Stopped;
     int failures_ = 0;
     int revision_ = 0;
     QTimer timer_;

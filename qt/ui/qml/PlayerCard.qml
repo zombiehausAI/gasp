@@ -88,6 +88,10 @@ Column {
             onClicked: root.control({ monitor: !root.now.monitor })
         }
         GButton {
+            text: root.now.fade > 0 ? "Fade " + root.now.fade + "s" : "Fade off"
+            onClicked: root.control({ fade: root.now.fade > 0 ? 0 : 1.5 })
+        }
+        GButton {
             text: root.now.crossfade > 0 ? "X-Fade " + root.now.crossfade + "s" : "X-Fade off"
             onClicked: root.control({ crossfade: root.now.crossfade > 0 ? 0 : 3.5 })
         }
@@ -186,6 +190,8 @@ Column {
         }
     }
 
+    AuditionStrip { client: root.client; width: parent.width }
+
     Item {
         width: parent.width
         height: 30
@@ -230,7 +236,7 @@ Column {
             Column {
                 x: 6
                 anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 84
+                width: parent.width - (over.hovered ? 140 : 84)
                 PlainText { width: parent.width; elide: Text.ElideRight; text: entry.model.title; color: entry.current ? Theme.onAir : Theme.text; font.pixelSize: 12 }
                 PlainText { width: parent.width; elide: Text.ElideRight; text: entry.model.artist; color: Theme.dim; font.pixelSize: 11 }
             }
@@ -245,7 +251,51 @@ Column {
                 visible: over.hovered
                 anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
                 GButton { flat_: true; text: "▶"; enabled: root.usable; onClicked: root.control({ action: "play", entry: entry.model.key }) }
+                GButton {
+                    flat_: true
+                    text: "🎧"
+                    onClicked: root.client.call("POST", "/v1/audition", {}, { action: "start", station: root.now.station, entry: entry.model.key })
+                }
+                GButton { flat_: true; text: "✏"; onClicked: retitle.ask(entry.model.key, entry.model.title, entry.model.artist) }
                 GButton { flat_: true; text: "✕"; onClicked: root.edit({ remove: [entry.model.key] }) }
+            }
+        }
+    }
+
+    // What a queued track is announced as. The file itself is not changed.
+    Popup {
+        id: retitle
+        property string entry
+        function ask(key, title, artist) {
+            entry = key
+            titleField.text = title
+            artistField.text = artist
+            open()
+            titleField.forceActiveFocus()
+        }
+        function accept() {
+            if (!titleField.text.trim())
+                return
+            root.edit({ edit: { entry: entry, title: titleField.text, artist: artistField.text } })
+            close()
+        }
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: 360
+        modal: true
+        padding: 16
+        background: Rectangle { radius: 16; color: Theme.card; border.color: Theme.cardBorderHover }
+        Column {
+            width: parent.width
+            spacing: 8
+            Text { text: "Title and artist shown on air"; color: Theme.text; font.pixelSize: 14 }
+            GField { id: titleField; objectName: "retitle"; width: parent.width; onAccepted: retitle.accept() }
+            GField { id: artistField; width: parent.width; onAccepted: retitle.accept() }
+            Row {
+                anchors.right: parent.right
+                spacing: 6
+                GButton { text: "Cancel"; onClicked: retitle.close() }
+                GButton { primary: true; text: "Save"; onClicked: retitle.accept() }
             }
         }
     }

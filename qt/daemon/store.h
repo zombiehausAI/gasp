@@ -16,6 +16,11 @@ public:
     explicit Profile(QString dataDir);
     bool load(QString *error); // a missing file gives defaults; an unreadable one is an error
     QString name() const { return name_; }
+    QStringList available() const; // the profiles in the data directory, "Default" first
+    // Makes another profile the one loaded at the next start.
+    bool choose(const QString &name, QString *error);
+    bool copy(const QString &name, QString *error); // saves the current settings under a new name
+    bool remove(const QString &name, QString *error);
     QString dataDir() const { return dataDir_; }
     QString text(const QString &key, const QString &fallback) const;
     int number(const QString &key, int fallback) const;

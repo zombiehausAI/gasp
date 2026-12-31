@@ -1,3 +1,4 @@
+#include "art.h"
 #include "control_server.h"
 #include "http_server.h"
 #include "instance_lock.h"
@@ -350,6 +351,7 @@ private slots:
         QVERIFY2(f.station.start(&error), qPrintable(error));
         Player &player = f.station.player();
         player.crossfade = 0.4;
+        player.fade = 0; // fading has its own test
         player.enqueue(tracks);
         QCOMPARE(player.state(), Player::Playing);
         QCOMPARE(player.current()->title, "one");
@@ -368,6 +370,152 @@ private slots:
         player.move({player.current()->id}, false);
         QTRY_COMPARE_WITH_TIMEOUT(player.state(), Player::Stopped, 3000);
         QVERIFY(f.opened.isEmpty()); // nothing was captured
+    }
+
+    void playerFadesInAndOut() {
+        QTemporaryDir music;
+        QVERIFY(makeTone(music.filePath("A - long.wav"), 20));
+        Player player;
+        player.fade = 0.3;
+        qint64 peak = -1; // of the latest block
+        connect(&player, &Player::pcm, this, [&peak](const QByteArray &frames) {
+            const auto *samples = reinterpret_cast<const qint16 *>(frames.constData());
+            peak = 0;
+            for (qsizetype i = 0; i < frames.size() / 2; ++i)
+                peak = std::max<qint64>(peak, std::abs(samples[i]));
+        });
+        player.enqueue({readTags(music.filePath("A - long.wav"))});
+        QTRY_VERIFY(peak >= 0);
+        const qint64 first = peak;
+        QTest::qWait(600);
+        const qint64 full = peak;
+        QVERIFY(full > 1000);
+        QVERIFY(first < full / 2);
+
+        player.pause();
+        QCOMPARE(player.state(), Player::Playing); // still fading
+        QTRY_COMPARE_WITH_TIMEOUT(player.state(), Player::Paused, 3000);
+        QVERIFY(peak < full / 4);
+        player.play();
+        player.stop();
+        player.play(); // changing one's mind during the fade keeps it playing
+        QTest::qWait(600);
+        QCOMPARE(player.state(), Player::Playing);
+        player.stop();
+        QTRY_COMPARE_WITH_TIMEOUT(player.state(), Player::Stopped, 3000);
+        player.play();
+        player.clear(); // emptying the queue does not wait
+        QCOMPARE(player.state(), Player::Stopped);
+    }
+
+    void coverArtComesFromTheTrackOrItsFolder() {
+        QTemporaryDir music;
+        QVERIFY(makeTone(music.filePath("A - one.wav"), 1));
+        QVERIFY(coverArt(music.filePath("A - one.wav")).type.isEmpty());
+        QDir().mkpath(music.filePath("album"));
+        QDir().mkpath(music.filePath("fake"));
+        QVERIFY(makeTone(music.filePath("album/A - two.wav"), 1));
+        const auto put = [&](const QString &name, const QByteArray &data) {
+            QFile file(music.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+        };
+        const QByteArray jpeg("\xff\xd8\xff\xe0 picture", 12);
+        QVERIFY(put("album/holiday.jpg", jpeg)); // not named as a cover
+        QVERIFY(put("fake/cover.jpg", "<html>"));
+        QVERIFY(put("fake/A - x.wav", "x"));
+        QVERIFY(coverArt(music.filePath("fake/A - x.wav")).type.isEmpty());
+        QVERIFY(put("album/Folder.JPG", jpeg));
+        // Not the earlier path: answers are cached.
+        QCOMPARE(coverArt(music.filePath("album/A - two.wav")).type, "image/jpeg");
+
+        // A picture inside the file.
+        const QString mp3 = music.filePath("A - three.mp3");
+        QVERIFY(put("art.png", QByteArray::fromBase64(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")));
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", "sine=duration=1", "-i",
+                                              music.filePath("art.png"), "-map", "0:a", "-map", "1:v", "-c:v", "copy",
+                                              "-id3v2_version", "3", "-disposition:v", "attached_pic", mp3}), 0);
+        QCOMPARE(coverArt(mp3).type, "image/png");
+
+        Fixture f;
+        QString error;
+        QVERIFY(f.stations.update(f.station.id(), {{"SourceType", 1}}, &error));
+        QVERIFY2(f.station.start(&error), qPrintable(error));
+        f.station.player().enqueue({readTags(mp3)});
+        const QByteArray url = "/api/" + f.station.id().toLatin1() + "/albumart";
+        QVERIFY(fetch(f.server.port(), "/api/metadata").contains("\"albumArtUrl\":\"" + url + "\""));
+        const QByteArray served = fetch(f.server.port(), url + "?t=1");
+        QVERIFY(served.startsWith("HTTP/1.1 200"));
+        QVERIFY(served.contains("image/png"));
+    }
+
+    void auditionRetitlingAndProfiles() {
+        QTemporaryDir music;
+        QVERIFY(makeTone(music.filePath("A - one.wav"), 10));
+        Fixture f;
+        QString error;
+        ApiKeys keys(f.dir.path());
+        Library library(f.dir.path());
+        QVERIFY(library.open(&error));
+        Playlists playlists(f.dir.path(), library);
+        ControlServer control(f.stations, f.profile, f.targets, library, playlists, keys);
+        control.audition().monitor().command = {"sleep", "60"};
+        const QString path = f.dir.filePath("run/control.sock");
+        QVERIFY(control.listenLocal(path));
+        const auto call = [&](const QByteArray &method, const QByteArray &target, const QByteArray &body) {
+            QLocalSocket socket;
+            socket.connectToServer(path);
+            if (!socket.waitForConnected(2000))
+                return QByteArray();
+            socket.write(method + ' ' + target + " HTTP/1.1\r\nContent-Length: " + QByteArray::number(body.size())
+                         + "\r\n\r\n" + body);
+            QByteArray data;
+            (void)QTest::qWaitFor([&] {
+                data += socket.readAll();
+                return socket.state() == QLocalSocket::UnconnectedState;
+            }, 5000);
+            return data + socket.readAll();
+        };
+
+        QVERIFY(f.stations.update(f.station.id(), {{"SourceType", 1}}, &error));
+        Player &player = f.station.player();
+        player.enqueue({readTags(music.filePath("A - one.wav"))});
+        player.halt(Player::Stopped);
+        const QByteArray entry = player.queue().first().id.toLatin1();
+        const QByteArray station = f.station.id().toLatin1();
+
+        const QByteArray started = call("POST", "/v1/audition",
+            "{\"action\":\"start\",\"station\":\"" + station + "\",\"entry\":\"" + entry + "\"}");
+        QVERIFY2(started.contains("\"active\":true"), started.constData());
+        QVERIFY(control.audition().monitor().isOpen());
+        QCOMPARE(player.state(), Player::Stopped); // the station's own player is not touched
+        QVERIFY(call("POST", "/v1/audition", "{\"action\":\"stop\"}").contains("\"active\":false"));
+        QTRY_VERIFY(!control.audition().monitor().isOpen());
+        QVERIFY(call("POST", "/v1/audition", "{\"action\":\"start\",\"track\":\"none\"}").startsWith("HTTP/1.1 404"));
+
+        const QByteArray queue = "/v1/stations/" + station + "/queue";
+        QVERIFY(call("POST", queue, "{\"edit\":{\"entry\":\"" + entry + "\",\"title\":\"New name\",\"artist\":\"B\"}}")
+                    .startsWith("HTTP/1.1 200"));
+        QCOMPARE(player.queue().first().title, "New name");
+        QCOMPARE(readTags(music.filePath("A - one.wav")).title, "one");
+        QVERIFY(call("POST", queue, "{\"edit\":{\"entry\":\"nope\",\"title\":\"x\"}}").startsWith("HTTP/1.1 400"));
+
+        QSignalSpy switched(&control, &ControlServer::profileSwitched);
+        QVERIFY(call("PATCH", "/v1/profile", "{\"StationName\":\"Mine\"}").startsWith("HTTP/1.1 200"));
+        for (const char *bad : {"../x", "api_keys", "Default", ".hidden"}) {
+            const QByteArray reply = call("POST", "/v1/profiles", "{\"action\":\"copy\",\"name\":\"" + QByteArray(bad) + "\"}");
+            QVERIFY2(reply.startsWith("HTTP/1.1 400"), bad);
+        }
+        QVERIFY(call("POST", "/v1/profiles", "{\"action\":\"copy\",\"name\":\"Night\"}").contains("\"Night\""));
+        QVERIFY(call("POST", "/v1/profiles", "{\"action\":\"switch\",\"name\":\"Missing\"}").startsWith("HTTP/1.1 400"));
+        QVERIFY(call("POST", "/v1/profiles", "{\"action\":\"switch\",\"name\":\"Night\"}").startsWith("HTTP/1.1 200"));
+        QTRY_COMPARE(switched.size(), 1);
+        Profile next(f.dir.path());
+        QVERIFY(next.load(&error));
+        QCOMPARE(next.name(), "Night");
+        QCOMPARE(next.editable().value("StationName").toString(), "Mine");
+        QVERIFY(!next.remove("Night", &error)); // in use
+        QVERIFY(!next.remove("Default", &error));
     }
 
     void playlistsRoundTripAndStayInTheirFolder() {

@@ -123,6 +123,9 @@ private slots:
         for (const char *name : {"Alpha - First.wav", "Beta - Second.wav", "Gamma - Third.wav"})
             QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", "sine=duration=20",
                                                   dir.filePath(QString("music/") + name)}), 0);
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", "color=c=teal:s=300x300",
+                                              "-frames:v", "1", dir.filePath("music/cover.png")}), 0);
+        control.audition().monitor().command = {"sleep", "60"};
         stations.select(station.id(), &error);
         QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, "card-playlist-manager")));
         QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, "card-console-player")));
@@ -141,6 +144,24 @@ private slots:
         QTRY_COMPARE(station.player().state(), Player::Playing);
         QTRY_COMPARE(find(window->contentItem(), "queue")->property("count").toInt(), 3);
         QTRY_COMPARE(client->player().value("title").toString(), "First");
+        QTRY_VERIFY(find(window->contentItem(), "cover")
+                    && find(window->contentItem(), "cover")->property("source").toString().startsWith("data:image/png"));
+        // A private preview, started as the queue's headphone button does.
+        client->call("POST", "/v1/audition", {}, {{"action", "start"}, {"station", station.id()},
+                                                   {"entry", station.player().queue().last().id}});
+        QTRY_COMPARE(client->audition().value("title").toString(), "Third");
+        QTRY_VERIFY(find(window->contentItem(), "stopAudition") && find(window->contentItem(), "stopAudition")->isVisible());
+        if (!shot.isEmpty()) {
+            QTest::qWait(300);
+            window->grabWindow().save(shot + ".audition.png");
+        }
+        activate("stopAudition");
+        QTRY_VERIFY(!client->audition().value("active").toBool());
+        activate("profiles");
+        QTest::qWait(300);
+        if (!shot.isEmpty())
+            window->grabWindow().save(shot + ".profiles.png");
+        QTest::keyClick(window, Qt::Key_Escape);
         if (!shot.isEmpty()) {
             QTest::qWait(800);
             window->grabWindow().save(shot);

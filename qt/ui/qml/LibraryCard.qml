@@ -110,6 +110,8 @@ Column {
         }
     }
 
+    AuditionStrip { client: root.client; width: parent.width }
+
     PagedList {
         id: tracks
         client: root.client
@@ -130,15 +132,19 @@ Column {
             Column {
                 x: 6
                 anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 50
+                width: parent.width - 80
                 PlainText { width: parent.width; elide: Text.ElideRight; text: entry.model.title; color: Theme.text; font.pixelSize: 12 }
                 PlainText { width: parent.width; elide: Text.ElideRight; text: entry.model.artist; color: Theme.dim; font.pixelSize: 11 }
             }
-            GButton {
+            Row {
                 anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                flat_: true
-                text: "+"
-                onClicked: root.enqueue({ add: [entry.model.key] })
+                GButton {
+                    visible: over.hovered
+                    flat_: true
+                    text: "🎧"
+                    onClicked: root.client.call("POST", "/v1/audition", {}, { action: "start", track: entry.model.key })
+                }
+                GButton { flat_: true; text: "+"; onClicked: root.enqueue({ add: [entry.model.key] }) }
             }
         }
     }

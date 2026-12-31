@@ -62,6 +62,10 @@ Rectangle {
         anchors.rightMargin: 24
         anchors.verticalCenter: parent.verticalCenter
         spacing: 16
+        ProfileMenu {
+            anchors.verticalCenter: parent.verticalCenter
+            client: header.client
+        }
         GButton {
             anchors.verticalCenter: parent.verticalCenter
             visible: header.live

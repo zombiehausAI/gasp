@@ -95,7 +95,7 @@ Player::Player(QObject *parent) : QObject(parent) {
 Player::~Player() = default;
 
 void Player::replace(QList<Track> tracks) {
-    stop();
+    halt(Stopped);
     currentId_.clear();
     queue_.clear();
     for (Track &track : tracks) {
@@ -157,7 +157,7 @@ void Player::enqueue(QList<Track> tracks) {
 void Player::remove(const QStringList &ids) {
     const QSet<QString> gone(ids.begin(), ids.end());
     if (gone.contains(currentId_))
-        stop();
+        halt(Stopped);
     if (gone.contains(fadingId_))
         dropFade();
     if (gone.contains(currentId_))
@@ -179,13 +179,19 @@ void Player::shuffleQueue() {
 }
 
 void Player::clear() {
-    stop();
+    halt(Stopped);
     currentId_.clear();
     queue_.clear();
     edited();
 }
 
 void Player::run() {
+    if (state_ != Playing) {
+        ramp_ = fade > 0 ? 1 : 0;
+        gain_ = fade > 0 ? 0 : 1;
+    } else if (ramp_ < 0) {
+        ramp_ = 1; // asked to play while fading out
+    }
     state_ = Playing;
     clock_.start();
     sent_ = 0;
@@ -208,6 +214,8 @@ bool Player::open(int index) {
 }
 
 void Player::play(const QString &id) {
+    if (ramp_ < 0)
+        ramp_ = 1;
     if (id.isEmpty()) {
         if (state_ == Paused && decoder_) {
             run();
@@ -234,7 +242,7 @@ void Player::fadeTo(int index) {
     } else if (open(index)) {
         run();
     } else {
-        stop();
+        halt(Stopped);
     }
 }
 
@@ -252,19 +260,61 @@ void Player::dropFade() {
 }
 
 void Player::pause() {
-    if (state_ != Playing)
-        return;
-    timer_.stop();
-    state_ = Paused;
-    emit changed();
+    if (state_ == Playing)
+        fadeOut(Paused);
 }
 
 void Player::stop() {
+    if (state_ == Playing)
+        fadeOut(Stopped);
+    else
+        halt(Stopped);
+}
+
+void Player::fadeOut(State then) {
+    if (fade <= 0 || !decoder_) {
+        halt(then);
+        return;
+    }
+    ramp_ = -1;
+    after_ = then;
+}
+
+void Player::halt(State state) {
     timer_.stop();
-    dropFade();
-    decoder_.reset();
-    state_ = Stopped;
+    ramp_ = 0;
+    gain_ = 1;
+    if (state == Stopped) {
+        dropFade();
+        decoder_.reset();
+    }
+    state_ = state;
     emit changed();
+}
+
+void Player::applyRamp(QByteArray &frames) {
+    if (ramp_ == 0)
+        return;
+    const double step = ramp_ / (std::max(fade, 0.01) * kBytesPerSecond / kFrameBytes);
+    auto *samples = reinterpret_cast<qint16 *>(frames.data());
+    for (qsizetype i = 0; i + 1 < frames.size() / 2; i += 2) {
+        gain_ = std::clamp(gain_ + step, 0.0, 1.0);
+        samples[i] = qint16(samples[i] * gain_);
+        samples[i + 1] = qint16(samples[i + 1] * gain_);
+    }
+    if (ramp_ > 0 && gain_ >= 1)
+        ramp_ = 0;
+}
+
+bool Player::retag(const QString &id, const QString &title, const QString &artist, const QString &album) {
+    const int index = indexOf(id);
+    if (index < 0)
+        return false;
+    queue_[index].title = title;
+    queue_[index].artist = artist;
+    queue_[index].album = album;
+    edited();
+    return true;
 }
 
 void Player::next() {
@@ -303,7 +353,7 @@ void Player::advance() {
     failures_ = decoder_ && decoder_->silent() ? failures_ + 1 : 0;
     const int index = following(indexOf(currentId_), true);
     if (failures_ >= std::min<qsizetype>(queue_.size(), 5) || !open(index))
-        stop();
+        halt(Stopped);
     else
         emit changed();
 }
@@ -349,10 +399,16 @@ void Player::tick() {
     }
     if (!out.isEmpty()) {
         sent_ += out.size();
+        applyRamp(out);
         emit pcm(out);
         monitor_.write(out);
+        if (ramp_ < 0 && gain_ <= 0)
+            halt(after_);
     } else if (!fading_ && decoder_->atEnd()) {
-        advance();
+        if (ramp_ < 0)
+            halt(after_);
+        else
+            advance();
     }
 }
 

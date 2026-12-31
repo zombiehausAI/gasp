@@ -14,10 +14,13 @@
 
 #include <csignal>
 #include <cstdio>
+#include <optional>
 #include <sys/signalfd.h>
 #include <unistd.h>
 
 namespace {
+
+constexpr int kRebuild = 75; // the event loop ended to load another profile
 
 // `gaspd key ...` and `gaspd admin ...`: management set up from the machine itself.
 int command(const QStringList &args, const QString &dataDir) {
@@ -123,77 +126,92 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    gasp::Profile profile(dataDir);
-    QString error;
-    if (!profile.load(&error)) {
-        std::fprintf(stderr, "gaspd: %s\n", qPrintable(error));
-        return 1;
-    }
-
-    bool portOk = true;
-    const uint port = cli.isSet("port") ? cli.value("port").toUInt(&portOk) : uint(profile.number("Port", 9696));
-    const auto address = [](const QString &text) {
-        return text == "0.0.0.0" ? QHostAddress(QHostAddress::Any) : QHostAddress(text);
-    };
-    const QHostAddress bind = address(cli.value("bind"));
-    if (!portOk || port > 65535 || bind.isNull()) {
-        std::fprintf(stderr, "gaspd: invalid port or bind address\n");
-        return 2;
-    }
-
-    const bool tone = cli.isSet("tone");
-    const gasp::SourceFactory factory = [tone](const gasp::Capture &capture) -> std::unique_ptr<gasp::AudioSource> {
-        if (tone)
-            return std::make_unique<gasp::ToneSource>();
-        return std::make_unique<gasp::PipeWireSource>(capture.target, capture.kind != gasp::Capture::Source
-                                                                          && capture.kind != gasp::Capture::App);
-    };
-    gasp::AudioTargets targets;
-    gasp::StationManager stations(profile, targets, factory);
-    gasp::HttpServer server(stations, profile);
-    gasp::ApiKeys keys(dataDir);
-    gasp::Library library(dataDir);
-    if (!library.open(&error)) {
-        std::fprintf(stderr, "gaspd: %s\n", qPrintable(error));
-        return 1;
-    }
-    gasp::Playlists playlists(dataDir, library);
-    gasp::ControlServer control(stations, profile, targets, library, playlists, keys);
-    if (!server.listen(bind, static_cast<quint16>(port))) {
-        std::fprintf(stderr, "gaspd: cannot listen on port %u\n", port);
-        return 1;
-    }
-    control.setListenerPort(server.port());
-    if (!control.listenLocal(cli.value("control-socket"))) {
-        std::fprintf(stderr, "gaspd: cannot create the control socket %s\n", qPrintable(cli.value("control-socket")));
-        return 1;
-    }
-    const gasp::AdminSettings admin = gasp::AdminSettings::load(dataDir);
-    if (admin.enabled) {
-        const QHostAddress adminBind = admin.bind == "localhost" ? QHostAddress(QHostAddress::LocalHost) : address(admin.bind);
-        // TLS is not implemented yet. Never fall back to plain HTTP for someone who configured it.
-        if (admin.usesTls)
-            std::fprintf(stderr, "gaspd: remote management is off: TLS is configured but not supported yet\n");
-        else if (adminBind.isNull() || !control.listenTcp(adminBind, static_cast<quint16>(admin.port)))
-            std::fprintf(stderr, "gaspd: remote management failed to start on %s:%d\n", qPrintable(admin.bind), admin.port);
-    }
-    gasp::Mpris mpris(stations, QDBusConnection::sessionBus());
-    control.setMpris(&mpris);
-    mpris.start();
-    targets.watch();
-    // The launcher leaves this file so that opening the console does not put anyone on air.
-    if (!cli.isSet("off-air") && !QFile::exists(QFileInfo(cli.value("control-socket")).path() + "/off-air"))
-        stations.startAll();
-
     const int fd = signalfd(-1, &stopSignals, SFD_CLOEXEC);
     QSocketNotifier stop(fd, QSocketNotifier::Read);
     QObject::connect(&stop, &QSocketNotifier::activated, &app, &QCoreApplication::quit);
 
-    std::printf("gaspd %s: listening on port %u\n", GASP_VERSION, server.port());
-    std::fflush(stdout);
-    const int code = app.exec();
-    for (gasp::Station *station : stations.all())
-        station->stop();
+    // Everything that depends on the profile lives for one turn of this loop.
+    std::optional<bool> wasLive;
+    const auto serve = [&]() -> int {
+        gasp::Profile profile(dataDir);
+        QString error;
+        if (!profile.load(&error)) {
+            std::fprintf(stderr, "gaspd: %s\n", qPrintable(error));
+            return 1;
+        }
+
+        bool portOk = true;
+        const uint port = cli.isSet("port") ? cli.value("port").toUInt(&portOk) : uint(profile.number("Port", 9696));
+        const auto address = [](const QString &text) {
+            return text == "0.0.0.0" ? QHostAddress(QHostAddress::Any) : QHostAddress(text);
+        };
+        const QHostAddress bind = address(cli.value("bind"));
+        if (!portOk || port > 65535 || bind.isNull()) {
+            std::fprintf(stderr, "gaspd: invalid port or bind address\n");
+            return 2;
+        }
+
+        const bool tone = cli.isSet("tone");
+        const gasp::SourceFactory factory = [tone](const gasp::Capture &capture) -> std::unique_ptr<gasp::AudioSource> {
+            if (tone)
+                return std::make_unique<gasp::ToneSource>();
+            return std::make_unique<gasp::PipeWireSource>(capture.target, capture.kind != gasp::Capture::Source
+                                                                              && capture.kind != gasp::Capture::App);
+        };
+        gasp::AudioTargets targets;
+        gasp::StationManager stations(profile, targets, factory);
+        gasp::HttpServer server(stations, profile);
+        gasp::ApiKeys keys(dataDir);
+        gasp::Library library(dataDir);
+        if (!library.open(&error)) {
+            std::fprintf(stderr, "gaspd: %s\n", qPrintable(error));
+            return 1;
+        }
+        gasp::Playlists playlists(dataDir, library);
+        gasp::ControlServer control(stations, profile, targets, library, playlists, keys);
+        if (!server.listen(bind, static_cast<quint16>(port))) {
+            std::fprintf(stderr, "gaspd: cannot listen on port %u\n", port);
+            return 1;
+        }
+        control.setListenerPort(server.port());
+        if (!control.listenLocal(cli.value("control-socket"))) {
+            std::fprintf(stderr, "gaspd: cannot create the control socket %s\n", qPrintable(cli.value("control-socket")));
+            return 1;
+        }
+        const gasp::AdminSettings admin = gasp::AdminSettings::load(dataDir);
+        if (admin.enabled) {
+            const QHostAddress adminBind = admin.bind == "localhost" ? QHostAddress(QHostAddress::LocalHost) : address(admin.bind);
+            // TLS is not implemented yet. Never fall back to plain HTTP for someone who configured it.
+            if (admin.usesTls)
+                std::fprintf(stderr, "gaspd: remote management is off: TLS is configured but not supported yet\n");
+            else if (adminBind.isNull() || !control.listenTcp(adminBind, static_cast<quint16>(admin.port)))
+                std::fprintf(stderr, "gaspd: remote management failed to start on %s:%d\n", qPrintable(admin.bind), admin.port);
+        }
+        gasp::Mpris mpris(stations, QDBusConnection::sessionBus());
+        control.setMpris(&mpris);
+        mpris.start();
+        targets.watch();
+        // The launcher leaves this file so that opening the console does not put anyone on air.
+        // After a change of profile, stay on air only if something was.
+        if (wasLive.value_or(!cli.isSet("off-air")
+                             && !QFile::exists(QFileInfo(cli.value("control-socket")).path() + "/off-air")))
+            stations.startAll();
+
+        QObject::connect(&control, &gasp::ControlServer::profileSwitched, &app, [] { QCoreApplication::exit(kRebuild); });
+
+        std::printf("gaspd %s: listening on port %u\n", GASP_VERSION, server.port());
+        std::fflush(stdout);
+        const int code = app.exec();
+        wasLive = false;
+        for (gasp::Station *station : stations.all()) {
+            wasLive = *wasLive || station->live();
+            station->stop();
+        }
+        return code;
+    };
+    int code = kRebuild;
+    while (code == kRebuild)
+        code = serve();
     close(fd);
     return code;
 }

@@ -29,8 +29,11 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | POST `/v1/library/scan`, `/scan/cancel` | | Rescans all folders, or stops |
 | GET `/v1/fs` | query: `path` | `{path, parent, folders, files}` on the daemon's machine; `files=audio` also lists audio files |
 | GET `/v1/stations/{id}/queue` | query: `offset`, `limit` | `{total, revision, tracks}`; a track's `id` is its queue entry |
-| POST `/v1/stations/{id}/queue` | one of `{add: [library ids]}`, `{addAll: {search, folder}}`, `{remove: [entries]}`, `{top: […]}`, `{bottom: […]}`, `{shuffle: true}`, `{clear: true}` | `{total, revision}` |
-| POST `/v1/stations/{id}/player` | `action` (`play` with optional `entry`, `pause`, `stop`, `next`, `previous`, `seek` with `position` in ms), `shuffle`, `repeat` (0 off, 1 all, 2 one), `crossfade` (seconds), `monitor` (play on the daemon machine's default output) | state |
+| POST `/v1/stations/{id}/queue` | one of `{add: [library ids]}`, `{addAll: {search, folder}}`, `{remove: [entries]}`, `{top: […]}`, `{bottom: […]}`, `{shuffle: true}`, `{clear: true}`, `{edit: {entry, title, artist, album}}` (what it is announced as; the file is not changed) | `{total, revision}` |
+| POST `/v1/stations/{id}/player` | `action` (`play` with optional `entry`, `pause`, `stop`, `next`, `previous`, `seek` with `position` in ms), `shuffle`, `repeat` (0 off, 1 all, 2 one), `crossfade` (seconds), `fade` (seconds to fade in on play and out on pause or stop), `monitor` (play on the daemon machine's default output) | state |
+| GET, POST `/v1/audition` | `action` (`start` with `track` (library id) or `station` and `entry`; `pause`, `play`, `seek` with `position` in ms, `stop`) | `{active, playing, title, artist, duration, position, onAir}`. A private preview on the daemon machine's default output; `onAir` warns that a station capturing the system mix will broadcast it |
+| GET `/v1/art` | query: `track` (library id) or `station` (its current song) | `{data}`: a `data:` URL of the cover, or empty |
+| GET, POST `/v1/profiles` | `action` (`switch`, `copy` the current settings, `delete`), `name` | `{active, profiles}`. After a switch the daemon rebuilds its engine, so clients are disconnected briefly |
 | GET `/v1/playlists` | | `{playlists}`, file names, newest first |
 | POST `/v1/playlists` | `action` (`load`, `merge`, `save`, `rename`, `duplicate`, `delete`), `name`; `station` for the first three; `to` for rename; `overwrite` for save | `{playlists}` |
 | GET `/v1/mic` | | `{live, mode, monitor, device, gain, lowCut, problem}` |
@@ -46,7 +49,7 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET, PUT `/v1/layout` | `{columns, collapsed}` | Card layout, stored in the profile |
 | GET `/v1/profile` | | Editable settings, named as in the profile file |
 | PATCH `/v1/profile` | Any subset | Applied together or not at all |
-| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `soundboard`, `eq`, `processor`, `chat`, `requests`, `history` (as the three routes above, for the active station), `library`, `playlists` and `player` (active station, at most 5 a second) on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |
+| GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `soundboard`, `eq`, `processor`, `chat`, `requests`, `history` (as the three routes above, for the active station), `library`, `playlists` `player` (active station, at most 5 a second) and `audition` on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |
 
 Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`
 (why a live station is silent or cannot start) and its `SourceType`, `TargetProcessName`,
@@ -57,10 +60,10 @@ built-in player, `nowTitle`, `nowArtist` and `nowPlaying` come from MPRIS.
 ## Listener port
 
 GET routes of 1.x for the player, plus `POST /api/chat`, `/api/requests` and `/api/reactions`
-(`/api/{station}/…` or `?station=`), with `Content-Type: application/json`, at most 4 KiB.
+(`/api/{station}/…` or `?station=`), and `GET /api/albumart` for the built-in player's current cover. Posts need `Content-Type: application/json`, at most 4 KiB.
 Over the limit is 429. There are no clear or moderation routes here.
 
 ## To add
 
 Audio routing, polls, scheduler, AI DJ, relay, themes, assets and remote file browsing, plugins,
-profiles, updates. The operations each screen needs are listed in `docs/ui-inventory/`.
+profile import and export, updates. The operations each screen needs are listed in `docs/ui-inventory/`.

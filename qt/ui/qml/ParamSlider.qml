@@ -7,6 +7,7 @@ Item {
     id: root
     property string label
     property string unit
+    property string endText // shown instead of the value
     property double from: 0
     property double to: 1
     property double step: 0.1
@@ -21,7 +22,7 @@ Item {
     Text { text: root.label; color: Theme.muted; font.pixelSize: 11 }
     Text {
         anchors.right: parent.right
-        text: slider.value.toFixed(root.decimals) + root.unit
+        text: root.endText || slider.value.toFixed(root.decimals) + root.unit
         color: Theme.text
         font.pixelSize: 11
         font.family: "monospace"

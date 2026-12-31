@@ -22,7 +22,7 @@
 ---
 
 > [!IMPORTANT]
-> **2.0 is in development.** It is a rewrite of gasp in C++ and Qt, it is not finished, and it has no release or installer yet.
+> **2.0 is in development.** It is a rewrite of gasp in C++ and Qt, it is not finished, and it has no full release yet. Each change is published as a test build on the [releases page](https://github.com/zombiehausAI/gasp/releases) (marked *Pre-release*, the last five are kept): unpack one and run `./install.sh install`.
 > For a complete, installable gasp today use **1.x** (.NET): the [`main` branch](https://github.com/zombiehausAI/gasp/tree/main) and its [releases](https://github.com/zombiehausAI/gasp/releases).
 
 **gasp** began as the Linux port of [Castium](https://github.com/zombiehausAI/Castium). Version 2.0 rebuilds it as a native application: a C++ daemon and a Qt Quick console, with no .NET runtime and no web view.
@@ -37,7 +37,9 @@
 - **Stations:** up to 256, each with its own mount point, in MP3 or AAC.
 - **Sources:** the system mix, one application, an audio device, or the built-in player.
 - **Music library:** folders, tags and indexed search, using the same database as 1.x.
-- **Player:** queue, crossfade, shuffle, repeat, saved playlists (the same files as 1.x) and local monitoring.
+- **Player:** queue, crossfade, fade in and out, shuffle, repeat, saved playlists (the same files as 1.x) and local monitoring.
+- **Cue and cover art:** preview a track on the daemon's speakers, change how a queued track is announced (the file is not edited), and show cover art in the console and web player.
+- **Profiles:** switch, copy and delete. Switching interrupts any station that is on air.
 - **Microphone:** push to talk or push to mute, ducking, gain, low cut and hear-myself.
 - **Sound:** DJ mixer with 3-band and 10-band EQ, broadcast processor and soundboard.
 - **Listeners:** the 1.x web player and direct stream URLs.
@@ -48,7 +50,7 @@
 
 ## Not there yet
 
-Published releases, TLS for remote control, profile switching, Icecast ingest, Opus and FLAC, fade in and out, audition, tag editing, cover art, chat emoji picker and nickname assignment, polls, voice effects, AI DJ, scheduler, relaying, themes and plugins. Cards for these show "Not built yet".
+A full release, TLS for remote control, profile import and export, Icecast ingest, Opus and FLAC streaming, chat emoji picker and nickname assignment, polls, voice effects, AI DJ, scheduler, relaying, themes and plugins. Cards for these show "Not built yet".
 
 Capturing one application follows a single audio stream, so an application with several (such as a browser) is only partly captured.
 

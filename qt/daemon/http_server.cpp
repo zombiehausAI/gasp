@@ -1,4 +1,5 @@
 #include "http_server.h"
+#include "art.h"
 
 #include <QCryptographicHash>
 #include <QFile>
@@ -123,6 +124,13 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
         QJsonObject status = stats(*station);
         status.remove("type");
         json(socket, request, QJsonDocument(status));
+    } else if (path == "/api/albumart") {
+        const auto now = station->onAir();
+        const Art art = now ? coverArt(now->track.path) : Art();
+        if (art.type.isEmpty())
+            reply(socket, request, 404, "text/plain", "No cover art");
+        else
+            reply(socket, request, 200, art.type, art.data, "Cache-Control: no-store\r\n");
     } else if (path == "/api/metadata") {
         QJsonObject meta = metadata(*station);
         meta.remove("type");
@@ -301,8 +309,11 @@ QJsonObject HttpServer::stats(Station &station) const {
 
 QJsonObject HttpServer::metadata(Station &station) const {
     if (const auto now = station.onAir()) {
+        const bool art = !coverArt(now->track.path).type.isEmpty();
         return {{"type", "metadata"}, {"title", now->track.title}, {"artist", now->track.artist},
-                {"album", now->track.album}, {"hasArt", false}, {"albumArtUrl", ""},
+                {"album", now->track.album}, {"hasArt", art},
+                // The station is in the path: the page adds its own query string.
+                {"albumArtUrl", art ? "/api/" + station.id() + "/albumart" : QString()},
                 {"duration", now->track.durationMs / 1000.0}, {"position", now->positionMs / 1000.0},
                 {"isPlaying", now->playing}};
     }

@@ -37,6 +37,7 @@ class DaemonClient : public QObject {
     Q_PROPERTY(QVariantMap requests READ requests NOTIFY requestsChanged)
     Q_PROPERTY(QVariantMap history READ history NOTIFY historyChanged)
     Q_PROPERTY(QVariantMap soundboard READ soundboard NOTIFY soundboardChanged)
+    Q_PROPERTY(QVariantMap audition READ audition NOTIFY auditionChanged)
     Q_PROPERTY(QVariantMap processor READ processor NOTIFY processorChanged)
 public:
     explicit DaemonClient(QObject *parent = nullptr);
@@ -65,6 +66,7 @@ public:
     QVariantMap requests() const { return requests_; }
     QVariantMap history() const { return history_; }
     QVariantMap soundboard() const { return soundboard_; }
+    QVariantMap audition() const { return audition_; }
     QVariantMap processor() const { return processor_; }
     // Any control API operation. `done` receives the reply object; failures show in `error`.
     Q_INVOKABLE void call(const QString &method, const QString &path, const QVariantMap &query,
@@ -98,6 +100,7 @@ signals:
     void requestsChanged();
     void historyChanged();
     void soundboardChanged();
+    void auditionChanged();
     void processorChanged();
 private:
     QNetworkRequest request(const QString &path) const;
@@ -115,7 +118,7 @@ private:
     QByteArray key_;
     bool connected_ = false;
     QVariantMap state_, profile_, targets_, player_, library_, mic_, eq_, processor_, soundboard_;
-    QVariantMap chat_, requests_, history_;
+    QVariantMap chat_, requests_, history_, audition_;
     QVariantList reduction_;
     QVariantList columns_;
     QStringList collapsed_, playlists_;

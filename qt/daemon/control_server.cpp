@@ -1,4 +1,5 @@
 #include "control_server.h"
+#include "art.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -22,6 +23,13 @@ ControlServer::ControlServer(StationManager &stations, Profile &profile, AudioTa
                              Playlists &playlists, ApiKeys &keys, QObject *parent)
     : QObject(parent), stations_(stations), profile_(profile), targets_(targets), library_(library),
       playlists_(playlists), keys_(keys) {
+    // The preview has no transitions, and lets go of the output when it ends.
+    audition_.fade = 0;
+    audition_.crossfade = 0;
+    connect(&audition_, &Player::changed, this, [this] {
+        if (audition_.state() == Player::Stopped && audition_.monitor().isOpen())
+            audition_.monitor().setOpen(false);
+    }, Qt::QueuedConnection);
     connect(&local_, &QLocalServer::newConnection, this, [this] {
         while (QLocalSocket *socket = local_.nextPendingConnection()) {
             connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
@@ -176,6 +184,12 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
             error(400, reason);
     } else if (path == "/v1/chat" || path == "/v1/requests" || path == "/v1/history") {
         listenerRoutes(socket, request);
+    } else if (path == "/v1/audition") {
+        auditionRoutes(socket, request);
+    } else if (path == "/v1/profiles") {
+        profileRoutes(socket, request);
+    } else if (path == "/v1/art" && get) {
+        artRoute(socket, request);
     } else if (path == "/v1/playlists") {
         playlistRoutes(socket, request);
     } else if (path.startsWith("/v1/library") || path == "/v1/fs") {
@@ -275,7 +289,15 @@ void ControlServer::station(QIODevice *socket, const http::Request &request) {
             player.shuffleQueue();
         else if (body.value("clear").toBool())
             player.clear();
-        else {
+        else if (body.contains("edit")) {
+            // What the queued track is announced as; the file is left alone.
+            const QJsonObject edit = body.value("edit").toObject();
+            const auto field = [&](const char *key) { return edit.value(QLatin1String(key)).toString().trimmed().left(300); };
+            if (field("title").isEmpty() || !player.retag(edit.value("entry").toString(), field("title"), field("artist"), field("album"))) {
+                error(400, "a queued track and a title are needed");
+                return;
+            }
+        } else {
             error(400, "nothing to do");
             return;
         }
@@ -294,6 +316,8 @@ void ControlServer::station(QIODevice *socket, const http::Request &request) {
             player.repeat = std::clamp(body.value("repeat").toInt(), 0, 2);
         if (body.contains("monitor"))
             player.monitor().setOpen(body.value("monitor").toBool());
+        if (body.contains("fade"))
+            player.fade = std::clamp(body.value("fade").toDouble(), 0.0, 10.0);
         if (body.contains("crossfade"))
             player.crossfade = std::clamp(body.value("crossfade").toDouble(), 0.0, 10.0);
         if (verb == "play")
@@ -483,6 +507,118 @@ void ControlServer::playlistRoutes(QIODevice *socket, const http::Request &reque
         error(400, reason);
 }
 
+// {action: start, track: <library id>} or {action: start, station, entry}; then pause, play,
+// seek {position} or stop.
+void ControlServer::auditionRoutes(QIODevice *socket, const http::Request &request) {
+    const auto error = [&](int status, const QString &message) {
+        http::json(socket, request, QJsonDocument(QJsonObject{{"error", message}}), status);
+    };
+    if (request.method == "POST") {
+        const QJsonObject body = QJsonDocument::fromJson(request.body).object();
+        const QString action = body.value("action").toString();
+        if (action == "start") {
+            QList<Track> tracks;
+            if (body.contains("track")) {
+                tracks = library_.byIds({body.value("track").toString()});
+            } else if (const Station *station = stations_.byId(body.value("station").toString())) {
+                for (const Track &track : station->player().queue()) {
+                    if (track.id == body.value("entry").toString())
+                        tracks.append(track);
+                }
+            }
+            if (tracks.isEmpty() || !QFile::exists(tracks.first().path)) {
+                error(404, "no such track");
+                return;
+            }
+            audition_.replace(tracks);
+            audition_.monitor().setOpen(true);
+            audition_.play(audition_.queue().first().id);
+        } else if (action == "pause") {
+            audition_.pause();
+        } else if (action == "play") {
+            audition_.play();
+        } else if (action == "seek") {
+            audition_.seek(body.value("position").toInteger());
+        } else if (action == "stop") {
+            audition_.clear();
+        } else {
+            error(400, "unknown audition action");
+            return;
+        }
+    } else if (request.method != "GET") {
+        error(404, "no such operation");
+        return;
+    }
+    http::json(socket, request, QJsonDocument(auditionState()));
+}
+
+QJsonObject ControlServer::auditionState() const {
+    const Track *track = audition_.current();
+    const bool active = track && audition_.state() != Player::Stopped;
+    // A station capturing this machine's output would broadcast the preview too.
+    bool heard = false;
+    for (const Station *station : stations_.all())
+        heard = heard || (station->live() && station->sourceType() == SourceType::SystemMix);
+    return {{"active", active},
+            {"playing", audition_.state() == Player::Playing},
+            {"title", active ? track->title : QString()},
+            {"artist", active ? track->artist : QString()},
+            {"duration", active ? track->durationMs : 0},
+            {"position", active ? audition_.positionMs() / 250 * 250 : 0},
+            {"onAir", active && heard}};
+}
+
+// The art of ?track=<library id>, or of what ?station= is playing, as a data URL.
+void ControlServer::artRoute(QIODevice *socket, const http::Request &request) {
+    const QUrlQuery query(request.url);
+    QString path;
+    if (query.hasQueryItem("track")) {
+        const QList<Track> tracks = library_.byIds({query.queryItemValue("track", QUrl::FullyDecoded)});
+        path = tracks.isEmpty() ? QString() : tracks.first().path;
+    } else if (const Station *station = stations_.byId(query.queryItemValue("station", QUrl::FullyDecoded))) {
+        if (const auto now = station->onAir())
+            path = now->track.path;
+    }
+    const Art art = coverArt(path);
+    const QString url = art.type.isEmpty()
+        ? QString() : "data:" + QString::fromLatin1(art.type) + ";base64," + QString::fromLatin1(art.data.toBase64());
+    http::json(socket, request, QJsonDocument(QJsonObject{{"data", url}}));
+}
+
+// {action: switch|copy|delete, name}
+void ControlServer::profileRoutes(QIODevice *socket, const http::Request &request) {
+    const auto error = [&](int status, const QString &message) {
+        http::json(socket, request, QJsonDocument(QJsonObject{{"error", message}}), status);
+    };
+    bool switched = false;
+    if (request.method == "POST") {
+        const QJsonObject body = QJsonDocument::fromJson(request.body).object();
+        const QString action = body.value("action").toString();
+        const QString name = body.value("name").toString().trimmed();
+        QString reason = QStringLiteral("unknown profile action");
+        bool done = false;
+        if (action == "switch") {
+            switched = name != profile_.name();
+            done = !switched || profile_.choose(name, &reason);
+        } else if (action == "copy") {
+            done = profile_.copy(name, &reason);
+        } else if (action == "delete") {
+            done = profile_.remove(name, &reason);
+        }
+        if (!done) {
+            error(400, reason);
+            return;
+        }
+    } else if (request.method != "GET") {
+        error(404, "no such operation");
+        return;
+    }
+    http::json(socket, request, QJsonDocument(QJsonObject{
+        {"active", profile_.name()}, {"profiles", QJsonArray::fromStringList(profile_.available())}}));
+    if (switched)
+        QTimer::singleShot(200, this, &ControlServer::profileSwitched); // after the reply is sent
+}
+
 QJsonObject ControlServer::playerState() const {
     const Station *station = stations_.active();
     const Player &player = station->player();
@@ -500,6 +636,7 @@ QJsonObject ControlServer::playerState() const {
             {"shuffle", player.shuffle},
             {"repeat", player.repeat},
             {"crossfade", player.crossfade},
+            {"fade", player.fade},
             {"monitor", player.monitor().isOpen()}};
 }
 
@@ -546,6 +683,14 @@ void ControlServer::events(QIODevice *socket) {
             listeners(kind);
     });
     send("library", library_.status());
+    auto *auditioning = new QTimer(socket);
+    const auto preview = [this, send, last = QJsonObject()]() mutable {
+        const QJsonObject now = auditionState();
+        if (now != last)
+            send("audition", last = now);
+    };
+    connect(auditioning, &QTimer::timeout, socket, preview);
+    auditioning->start(250);
     send("playlists", playlistNames());
     connect(&playlists_, &Playlists::changed, socket, [this, send] { send("playlists", playlistNames()); });
     connect(&library_, &Library::changed, socket, [this, send] { send("library", library_.status()); });

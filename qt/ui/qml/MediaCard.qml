@@ -27,6 +27,25 @@ Column {
         return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
     }
 
+    // The cover of the built-in player's track.
+    property string art: ""
+    readonly property string artKey: outside || !player.entry ? "" : player.station + "/" + player.entry
+    onArtKeyChanged: {
+        art = ""
+        const wanted = artKey
+        if (wanted)
+            client.call("GET", "/v1/art", { station: player.station }, {}, reply => { if (wanted === root.artKey) root.art = reply.data })
+    }
+    Image {
+        objectName: "cover"
+        visible: root.art !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width, 160)
+        height: visible ? width : 0
+        sourceSize: Qt.size(320, 320)
+        fillMode: Image.PreserveAspectFit
+        source: root.art
+    }
     PlainText {
         width: parent.width
         elide: Text.ElideRight
@@ -41,7 +60,7 @@ Column {
     ParamSlider {
         visible: !root.outside && (root.player.duration || 0) > 0
         label: root.clock(root.player.position || 0)
-        unit: ""
+        endText: root.clock(root.player.duration || 0)
         from: 0
         to: Math.max(1, (root.player.duration || 0) / 1000)
         step: 1
