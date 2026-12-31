@@ -218,7 +218,7 @@ bool Profile::apply(const QJsonObject &changes, QString *error) {
             valid = it.value().isBool();
         } else if (it.key() == "Bitrate") {
             const int bitrate = it.value().toInt(-1);
-            valid = bitrate >= 32 && bitrate <= 320;
+            valid = bitrate >= 8 && bitrate <= 1536;
         } else {
             for (const TextSetting &setting : kTextSettings) {
                 if (it.key() == setting.key)

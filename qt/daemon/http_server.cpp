@@ -32,7 +32,8 @@ void json(QTcpSocket *socket, const Request &request, const QJsonDocument &doc, 
 }
 
 QByteArray contentType(const QString &format) {
-    return format == "Aac" ? "audio/aac" : format == "Opus" || format == "Flac" ? "audio/ogg" : "audio/mpeg";
+    const AudioFormat *known = audioFormat(format);
+    return known ? known->contentType : "audio/mpeg";
 }
 
 // Header values must not be able to start a new header line.
@@ -125,7 +126,7 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
             path = "/api/" + match.captured(2);
         }
     }
-    static const QRegularExpression mounted(QStringLiteral("^/([^/.]+)(\\.mp3|\\.aac|\\.ogg|\\.opus|\\.flac)?$"));
+    static const QRegularExpression mounted(QStringLiteral("^/([^/.]+)(\\.(mp3|aac|ogg|opus|flac|wav|mp2|ac3|eac3|dts|spx|wv))?$"));
     bool isStream = false;
     if (const auto match = mounted.match(path); match.hasMatch()) {
         Station *named = stations_.byMountOrId(match.captured(1));
@@ -302,7 +303,7 @@ void HttpServer::stream(QTcpSocket *socket, const Request &request, Station &sta
     const bool chunked = request.http11;
     socket->write(http::head(200, contentType(station.format()),
                              kCors + "icy-name: " + headerSafe(stationName(station)) + "\r\nicy-br: "
-                                 + QByteArray::number(station.bitrate())
+                                 + QByteArray::number(station.streamBitrate())
                                  + "\r\nCache-Control: no-cache, no-store, must-revalidate\r\nAccept-Ranges: none\r\n"
                                  + (chunked ? "Transfer-Encoding: chunked\r\n" : ""))
                   + "\r\n");
@@ -421,7 +422,7 @@ QString HttpServer::pageTitle(const Station &station) const {
 
 QJsonObject HttpServer::stats(Station &station) const {
     return {{"type", "stats"}, {"isLive", station.live()}, {"listeners", station.hub().listeners()},
-            {"format", station.format().toUpper()}, {"bitrate", station.bitrate()},
+            {"format", station.format().toUpper()}, {"bitrate", station.streamBitrate()},
             {"streamUrl", "/" + station.mount()}, {"isPrivate", false}};
 }
 

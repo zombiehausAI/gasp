@@ -23,7 +23,8 @@ echo "==> Build packages"
 grep -q '^deb-src' /etc/apt/sources.list || sed -n 's/^deb /deb-src /p' /etc/apt/sources.list >> /etc/apt/sources.list
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends build-essential cmake pkg-config dpkg-dev nasm ca-certificates \
-    python3-venv libpipewire-0.3-dev libsqlite3-dev libtag1-dev libmp3lame-dev libopus-dev zlib1g-dev pulseaudio-utils \
+    python3-venv libpipewire-0.3-dev libsqlite3-dev libtag1-dev libmp3lame-dev libopus-dev libvorbis-dev libogg-dev \
+    libspeex-dev zlib1g-dev pulseaudio-utils \
     libgl-dev libegl-dev libopengl-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1 libfreetype6 \
     libdbus-1-3 libglib2.0-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
     libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libx11-xcb1 libwayland-client0 \
@@ -37,20 +38,21 @@ if [[ ! -x "${QT}/bin/qmake" ]]; then
 fi
 
 # Change the name of this directory when the recipe changes, so that old caches are not reused.
-FFMPEG="${CACHE}/ffmpeg-3"
+FFMPEG="${CACHE}/ffmpeg-4"
 if [[ ! -x "${FFMPEG}/ffmpeg" ]]; then
     echo "==> FFmpeg (audio only, LGPL)"
     mkdir -p "${FFMPEG}"
     work="$(mktemp -d)"
     (cd "${work}" && apt-get source -qq ffmpeg > /dev/null)
-    # A directory holding only the static LAME and Opus, so that the linker cannot choose the shared ones.
+    # A directory holding only the static encoder libraries, so that the linker cannot choose the shared ones.
     mkdir "${work}/lame"
-    cp /usr/lib/x86_64-linux-gnu/lib{mp3lame,opus}.a "${work}/lame/"
+    cp /usr/lib/x86_64-linux-gnu/lib{mp3lame,opus,vorbis,vorbisenc,ogg,speex}.a "${work}/lame/"
     (
         cd "${work}"/ffmpeg-*/
         # No network, devices or video output.
         ./configure --disable-autodetect --disable-network --disable-doc --disable-debug --disable-avdevice \
             --disable-swscale --disable-ffplay --disable-ffprobe --enable-zlib --enable-libmp3lame --enable-libopus \
+            --enable-libvorbis --enable-libspeex --pkg-config-flags=--static \
             --extra-ldflags="-L${work}/lame" --extra-libs=-lm > configure.log
         make -j "$(nproc)" ffmpeg > make.log 2>&1 || { tail -30 make.log >&2; exit 1; }
         strip ffmpeg
@@ -103,6 +105,10 @@ rm -f "${OUT}/plugins/platformthemes/libqgtk3.so" # would drag in all of GTK
 cp -L /usr/lib/x86_64-linux-gnu/lib{ssl,crypto}.so.3 "${OUT}/lib/"
 cp "${FFMPEG}/ffmpeg" "${OUT}/tools/"
 cp "${FFMPEG}/COPYING.LGPLv2.1" "${OUT}/licenses/LGPL-2.1.txt"
+# Linked into FFmpeg; their licences ask for the notices to travel with it.
+for library in libvorbis-dev libogg-dev libspeex-dev; do
+    cp "/usr/share/doc/${library}/copyright" "${OUT}/licenses/${library%-dev}.txt"
+done
 cp /usr/bin/pacat "${OUT}/tools/pacat.bin"
 printf '%s\n' '#!/bin/sh' 'here=$(dirname "$(readlink -f "$0")")' \
     'LD_LIBRARY_PATH="$here/../lib:$here/lib" exec "$here/pacat.bin" "$@"' > "${OUT}/tools/pacat"
@@ -140,7 +146,7 @@ find "${OUT}" -type f \( -name '*.so*' -o -name gasp -o -name gaspd -o -name pac
 cat > "${OUT}/licenses/README.txt" <<NOTICE
 This archive includes other projects' software, each under its own licence:
 Qt ${QT_VERSION} (LGPL-3.0, https://www.qt.io, sources at https://download.qt.io), FFmpeg, LAME and Opus
-(LGPL-2.1, built from Ubuntu 22.04's source packages), PulseAudio's pacat and libpulse (LGPL-2.1),
+(LGPL-2.1, built from Ubuntu 22.04's source packages), libvorbis, libogg and Speex (BSD), PulseAudio's pacat and libpulse (LGPL-2.1),
 and libraries from Ubuntu 22.04. They are linked dynamically, or are separate programs, and can be replaced.
 NOTICE
 echo "==> Done: ${OUT}"

@@ -34,7 +34,7 @@
 
 ## What works
 
-- **Stations:** up to 256, each with its own mount point, in MP3, AAC, Opus or FLAC.
+- **Stations:** up to 256, each with its own mount point, broadcasting in MP3, AAC, Opus, Vorbis, FLAC, WAV, MP2, AC-3, E-AC-3, DTS, Speex or WavPack. The last six play in VLC or mpv but not in most browsers.
 - **Sources:** the system mix, one application, an audio device, or the built-in player.
 - **Music library:** folders, tags and indexed search, using the same database as 1.x.
 - **Player:** queue, crossfade, fade in and out, shuffle, repeat, saved playlists (the same files as 1.x) and local monitoring.
@@ -50,7 +50,7 @@
 - **Remote control:** a separate management port that needs an API key, over TLS, with saved connections in the console (`gasp connect <name>`).
 - **A DJ from elsewhere:** set a station's source to Icecast ingest and give the DJ the server, port, mount and password shown in Station Settings. BUTT, Mixxx and FFmpeg work as they do with Icecast 2. The password goes over plain HTTP, so use a network you trust, a VPN, or a TLS proxy.
 - **Automation:** a dead-air watchdog that restarts a stopped player or sounds an alarm, and a scheduler that plays sounds, posts in the chat, switches themes or starts polls by the clock.
-- **Relaying:** mix up to eight remote MP3, AAC, Ogg or FLAC streams into a station, with volume, mute, fade-in, a private headphone cue, and a hand-off that gives the programme to your guests. A remote gasp station’s track titles are passed on.
+- **Relaying:** mix up to eight remote audio streams into a station, with volume, mute, fade-in, a private headphone cue, and a hand-off that gives the programme to your guests. A remote gasp station’s track titles are passed on.
 - **Gasp virtual sink:** in the Multi-Input Audio Mixer card, create `gasp_sink`, send applications into it and broadcast only those. Needs `pactl`.
 - **Channels and network:** choose which station is the main one; LAN, internet and player addresses; a port mapping on your router (UPnP, off unless switched on or already set in your profile); and an option to serve only your own network.
 - **Rotation and voice tracks:** fill category bins and queue an hour from a clock wheel with artist and song separation; record a link off air and play it next.

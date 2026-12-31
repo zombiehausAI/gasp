@@ -18,7 +18,7 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 |---|---|---|
 | GET `/_gasp/health` | | No key needed |
 | GET `/_gasp/whoami` | | `{gasp, version}` |
-| GET `/v1/state` | | `{live, listeners, port, profile, activeStationId, stations}` (stations below) |
+| GET `/v1/state` | | `{live, listeners, port, profile, activeStationId, stations}` (stations below), plus `formats`: `{id, name, min, max}` for each `AudioFormat` this FFmpeg can encode (`min`, `max` kbit/s; both 0 where there is no bitrate) |
 | POST `/v1/broadcast/start`, `/stop` | | Starts or stops the active station; returns state |
 | POST `/v1/stations` | | Adds a station (up to 256) |
 | PATCH `/v1/stations/{id}` | Any subset of the station's profile fields, e.g. `MountPoint`, `SourceType`, `TargetProcessName`, `CaptureDeviceId`, `AudioFormat`, `Bitrate` | Changes its settings |

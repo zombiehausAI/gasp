@@ -15,8 +15,8 @@ Encoder::Encoder(QObject *parent) : QObject(parent) {
 
 Encoder::~Encoder() { stop(); }
 
-void Encoder::configure(Format format, int bitrateKbps) {
-    format_ = format;
+void Encoder::configure(const AudioFormat &format, int bitrateKbps) {
+    format_ = &format;
     bitrate_ = bitrateKbps;
 }
 
@@ -43,15 +43,13 @@ bool Encoder::spawn(QString *error) {
         deliver(p->readAllStandardOutput());
     });
     partial_.clear();
-    const QString rate = QString::number(bitrate_) + "k";
-    QStringList codec;
-    switch (format_) {
-    case Format::Mp3: codec = {"-c:a", "libmp3lame", "-b:a", rate, "-f", "mp3"}; break;
-    case Format::Aac: codec = {"-c:a", "aac", "-b:a", rate, "-f", "adts"}; break;
-    // Short pages, so that listeners are not held back by the container.
-    case Format::Opus: codec = {"-c:a", "libopus", "-b:a", rate, "-page_duration", "100000", "-f", "ogg"}; break;
-    case Format::Flac: codec = {"-c:a", "flac", "-page_duration", "100000", "-f", "ogg"}; break;
-    }
+    QStringList codec{"-c:a", format_->encoder};
+    if (bitrate() > 0)
+        codec << "-b:a" << QString::number(bitrate()) + "k";
+    codec += format_->options;
+    if (format_->framing == Framing::Ogg)
+        codec << "-page_duration" << "100000"; // short pages, so the container does not hold listeners back
+    codec << "-f" << format_->muxer;
     p->start(QStringLiteral("ffmpeg"),
              QStringList{"-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0",
                          "-f", "s16le", "-ar", QString::number(kSampleRate), "-ac", QString::number(kChannels),
@@ -69,8 +67,17 @@ bool Encoder::spawn(QString *error) {
 }
 
 void Encoder::deliver(const QByteArray &data) {
-    if (format_ != Format::Opus && format_ != Format::Flac) {
+    if (format_->framing == Framing::Frames) {
         emit encoded(data);
+        return;
+    }
+    if (format_->framing == Framing::Wav) {
+        partial_ += data;
+        const qsizetype whole = partial_.size() / kFrameBytes * kFrameBytes;
+        if (whole > 0) {
+            emit encoded(partial_.left(whole));
+            partial_.remove(0, whole);
+        }
         return;
     }
     // A page is "OggS", 23 more bytes of header, a table of segment lengths, then the segments.

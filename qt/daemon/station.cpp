@@ -156,27 +156,26 @@ void Station::setGuestTitle(const std::optional<Track> &track) {
     emit outsideChanged();
 }
 
-bool Station::encoderSettings(Format *format, QString *error) const {
-    static const QHash<QString, Format> formats{
-        {"Mp3", Format::Mp3}, {"Aac", Format::Aac}, {"Opus", Format::Opus}, {"Flac", Format::Flac}};
-    if (!formats.contains(this->format())) {
-        *error = this->format() + " is not supported; choose MP3, AAC, Opus or FLAC";
-        return false;
+const AudioFormat *Station::encoderFormat(QString *error) const {
+    const AudioFormat *known = audioFormat(format());
+    if (!known || !canEncode(*known)) {
+        *error = known ? "this FFmpeg has no " + known->encoder + " encoder" : format() + " is not a format gasp knows";
+        return nullptr;
     }
-    *format = formats.value(this->format());
-    return true;
+    return known;
 }
 
 bool Station::start(QString *error) {
     if (live())
         return true;
-    Format format;
-    if (!encoderSettings(&format, error))
+    const AudioFormat *format = encoderFormat(error);
+    if (!format)
         return false;
-    encoder_.configure(format, bitrate());
+    encoder_.configure(*format, bitrate());
     if (!encoder_.start(error))
         return false;
     hub_.setLive(true);
+    hub_.setHeader(format->framing == Framing::Wav ? wavHeader() : QByteArray());
     sinceAudio_.start();
     sinceSound_.start();
     filled_ = 0;

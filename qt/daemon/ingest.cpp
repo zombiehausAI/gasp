@@ -19,6 +19,15 @@ QString IngestSource::formatFor(const QByteArray &contentType) {
         return QStringLiteral("ogg");
     if (type == "audio/flac")
         return QStringLiteral("flac");
+    // What another gasp may be relaying.
+    if (type == "audio/wav" || type == "audio/x-wav")
+        return QStringLiteral("wav");
+    if (type == "audio/ac3" || type == "audio/eac3")
+        return QString::fromLatin1(type.mid(6));
+    if (type == "audio/vnd.dts")
+        return QStringLiteral("dts");
+    if (type == "audio/x-wavpack")
+        return QStringLiteral("wv");
     return {};
 }
 

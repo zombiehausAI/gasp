@@ -79,6 +79,7 @@ QJsonObject ControlServer::state() const {
             {"activeStationId", active->id()},
             {"stations", list},
             {"port", listenerPort_},
+            {"formats", formatChoices()},
             // The console follows the web theme unless told not to.
             {"theme", theme(profile_.dataDir(), profile_.value("SyncConsoleThemeWithWeb").toBool(true)
                                                     ? profile_.text("WebTheme", "dark") : QStringLiteral("dark"))},

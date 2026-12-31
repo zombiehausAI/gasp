@@ -37,6 +37,11 @@ public:
     bool onMainPage() const { return primary() || config_.value("ShowOnMainPage").toBool(); }
     SourceType sourceType() const;
     int bitrate() const { return config_.value("Bitrate").toInt(128); }
+    // What the format makes of that: 0 for one without a bitrate.
+    int streamBitrate() const {
+        const AudioFormat *known = audioFormat(format());
+        return known ? known->bitrate(bitrate()) : bitrate();
+    }
     QString format() const { return config_.value("AudioFormat").toString("Mp3"); }
     QString text(const char *key, const QString &fallback = {}) const;
 
@@ -95,7 +100,7 @@ signals:
     void changed();
     void outsideChanged(); // the song another application is playing
 private:
-    bool encoderSettings(Format *format, QString *error) const;
+    const AudioFormat *encoderFormat(QString *error) const;
     void openSource();
     void closeSource();
     void take(const QByteArray &pcm);

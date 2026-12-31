@@ -1,3 +1,4 @@
+#include "formats.h"
 #include "art.h"
 #include "themes.h"
 #include "control_server.h"
@@ -594,24 +595,30 @@ private slots:
         QVERIFY(post(f.server.port(), "/api/chat", "{\"sender\":\"Annie\",\"text\":\"x\"}").startsWith("HTTP/1.1 200"));
     }
 
-    void oggStreamsGiveLateListenersTheHeaders_data() {
+    void lateListenersCanPlayEveryFormat_data() {
         QTest::addColumn<QString>("format");
         QTest::addColumn<QString>("codec");
-        QTest::newRow("opus") << "Opus" << "opus";
-        QTest::newRow("flac") << "Flac" << "flac";
+        for (const AudioFormat &format : audioFormats()) {
+            const QString codec = format.id == "Wav" ? "pcm_s16le" : format.id == "Eac3" ? "eac3" : format.id.toLower();
+            QTest::newRow(qPrintable(format.id)) << format.id << codec;
+        }
     }
-    void oggStreamsGiveLateListenersTheHeaders() {
+    void lateListenersCanPlayEveryFormat() {
         QFETCH(QString, format);
         QFETCH(QString, codec);
+        const AudioFormat *known = audioFormat(format);
+        if (!canEncode(*known))
+            QSKIP("this FFmpeg has no encoder for it");
         Fixture f;
         QString error;
         QVERIFY2(f.stations.update(f.station.id(), {{"AudioFormat", format}}, &error), qPrintable(error));
         QVERIFY2(f.station.start(&error), qPrintable(error));
-        QTRY_VERIFY_WITH_TIMEOUT(!f.station.hub().header().isEmpty(), 8000);
+        if (known->framing != Framing::Frames)
+            QTRY_VERIFY_WITH_TIMEOUT(!f.station.hub().header().isEmpty(), 8000);
         QTRY_VERIFY_WITH_TIMEOUT(!f.station.hub().preRoll().isEmpty(), 8000);
         QTest::qWait(2500); // well past the start of the stream
-        const QByteArray reply = fetch(f.server.port(), "/stream.ogg", 9000);
-        QVERIFY(reply.contains("Content-Type: audio/ogg"));
+        const QByteArray reply = fetch(f.server.port(), "/stream", 9000);
+        QVERIFY(reply.contains("Content-Type: " + known->contentType));
         // Undo the chunked encoding, then let FFmpeg judge what a late listener received.
         QByteArray body = reply.mid(reply.indexOf("\r\n\r\n") + 4), stream;
         for (qsizetype at = 0, end; (end = body.indexOf("\r\n", at)) >= 0;) {
@@ -619,7 +626,7 @@ private slots:
             stream += body.mid(end + 2, size);
             at = end + 4 + size;
         }
-        QFile file(f.dir.filePath("late.ogg"));
+        QFile file(f.dir.filePath("late.bin"));
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(stream);
         file.close();

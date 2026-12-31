@@ -1251,7 +1251,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const fmt = (format || 'MP3').toString().toUpperCase();
         let brText = '';
-        if (fmt === 'FLAC' || !bitrate || bitrate === 0) {
+        if (fmt === 'FLAC' || fmt === 'WAV' || fmt === 'WAVPACK' || !bitrate || bitrate === 0) {
             brText = 'LOSSLESS';
         } else {
             brText = `${bitrate} kbps`;

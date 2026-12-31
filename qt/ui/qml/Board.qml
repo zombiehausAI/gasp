@@ -455,7 +455,7 @@ Flickable {
     Component { id: branding; BrandingCard { client: board.client } }
     Component {
         id: encoding
-        SettingsCard { client: board.client; fields: [["Bitrate", "MP3 bitrate (kbit/s)"]] }
+        FormatCard { client: board.client }
     }
     Component {
         id: pending

@@ -192,6 +192,12 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(board, "removeCard", Q_ARG(QVariant, "card-station-settings")));
         QTRY_VERIFY(!(column(profile, 0) + column(profile, 1) + column(profile, 2)).contains("card-station-settings"));
 
+        // The broadcast card offers every format the daemon can encode.
+        QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, "card-encoding")));
+        QTRY_VERIFY(find(window->contentItem(), "format")
+                    && find(window->contentItem(), "format")->property("count").toInt() >= 8);
+        QVERIFY(QMetaObject::invokeMethod(board, "removeCard", Q_ARG(QVariant, "card-encoding")));
+
         // Index a folder, queue it from the library card and play it on this station.
         QDir().mkpath(dir.filePath("music"));
         for (const char *name : {"Alpha - First.wav", "Beta - Second.wav", "Gamma - Third.wav"})

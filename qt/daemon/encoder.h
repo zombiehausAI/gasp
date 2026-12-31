@@ -1,4 +1,6 @@
 #pragma once
+#include "formats.h"
+
 #include <QElapsedTimer>
 #include <QObject>
 #include <QProcess>
@@ -8,9 +10,7 @@
 
 namespace gasp {
 
-enum class Format { Mp3, Aac, Opus, Flac }; // the last two in Ogg
-
-// PCM in, compressed audio out, through an FFmpeg process. Ogg output comes one whole page at a time. Restarts FFmpeg if it dies or stalls.
+// PCM in, compressed audio out, through an FFmpeg process. Output comes in pieces a late listener can start on. Restarts FFmpeg if it dies or stalls.
 class Encoder : public QObject {
     Q_OBJECT
 public:
@@ -19,9 +19,9 @@ public:
     bool start(QString *error);
     void stop();
     void write(const QByteArray &pcm);
-    void configure(Format format, int bitrateKbps); // applies at the next start()
-    Format format() const { return format_; }
-    int bitrate() const { return bitrate_; }
+    void configure(const AudioFormat &format, int bitrateKbps); // applies at the next start()
+    const AudioFormat &format() const { return *format_; }
+    int bitrate() const { return format_->bitrate(bitrate_); }
     int restarts() const { return restarts_; }
     qint64 processId() const { return process_ ? process_->processId() : 0; }
 signals:
@@ -36,10 +36,10 @@ private:
     QTimer watchdog_;
     QElapsedTimer sinceInput_;
     QElapsedTimer sinceOutput_;
-    Format format_ = Format::Mp3;
+    const AudioFormat *format_ = &audioFormats().first();
     int bitrate_ = 128;
     int restarts_ = 0;
-    QByteArray partial_; // an Ogg page not yet complete
+    QByteArray partial_; // an Ogg page or a sample pair not yet complete
 };
 
 } // namespace gasp

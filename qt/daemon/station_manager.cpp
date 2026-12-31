@@ -31,9 +31,9 @@ bool validSetting(const QString &key, const QJsonValue &value) {
     if (key == "TargetProcessName" || key == "CaptureDeviceId")
         return text(256);
     if (key == "AudioFormat")
-        return value == "Mp3" || value == "Aac" || value == "Opus" || value == "Flac";
+        return audioFormat(value.toString()) != nullptr;
     if (key == "Bitrate")
-        return value.toInt(-1) >= 32 && value.toInt(-1) <= 320;
+        return value.toInt(-1) >= 8 && value.toInt(-1) <= 1536;
     if (key == "AppStreamVolume")
         return value.toInt(-1) >= 0 && value.toInt(-1) <= 150;
     if (key == "ShowOnMainPage" || key == "EnableChat" || key == "EnableSongRequests" || key == "EnableSongHistory")

@@ -98,18 +98,12 @@ Column {
             }
         }
     }
-    Label { text: "Format" }
-    GCombo {
-        width: parent.width
-        model: [{ id: "Mp3", name: "MP3" }, { id: "Aac", name: "AAC" }, { id: "Opus", name: "Opus (Ogg)" }, { id: "Flac", name: "FLAC (lossless, Ogg)" }]
-        currentIndex: Math.max(0, ["Mp3", "Aac", "Opus", "Flac"].indexOf(root.value("AudioFormat")))
-        onActivated: root.set("AudioFormat", currentValue)
-    }
-    Label { text: "Bitrate (kbit/s)" }
-    GField {
-        width: parent.width
-        text: root.value("Bitrate")
-        onTextEdited: root.set("Bitrate", Number(text))
+    FormatFields {
+        client: root.client
+        format: root.value("AudioFormat") || "Mp3"
+        bitrate: root.value("Bitrate") || 0
+        onFormatPicked: id => root.set("AudioFormat", id)
+        onBitrateEdited: kbps => root.set("Bitrate", kbps)
     }
     GButton {
         objectName: "saveStation"

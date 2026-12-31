@@ -15,9 +15,10 @@ public:
     bool live() const { return live_; }
     int listeners() const { return listeners_; }
     QList<QByteArray> preRoll() const { return preRoll_; }
-    // What an Ogg stream needs before any other page: sent first to each new listener.
+    // What an Ogg or WAV stream needs before anything else: sent first to each new listener.
     QByteArray header() const { return header_; }
     void setLive(bool live);
+    void setHeader(const QByteArray &header) { header_ = header; }
     void push(const QByteArray &data);
     struct Listener {
         quint64 id = 0;
