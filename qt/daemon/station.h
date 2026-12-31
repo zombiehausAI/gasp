@@ -57,6 +57,13 @@ public:
     // Applies new settings, restarting the encoder or the capture only if they are affected.
     void configure(const QJsonObject &config);
     void retune(const QJsonObject &targets); // the available apps and devices changed
+    // A DJ streaming in, for a station whose source is Icecast ingest. One at a time.
+    bool connectDj(std::unique_ptr<AudioSource> source, const QString &name, QString *error);
+    bool hasDj() const { return !dj_.isEmpty(); }
+    QString dj() const { return dj_; }
+    void titleFromDj(const QString &title, const QString &artist);
+    // How long neither the programme nor the microphone has made a sound; 0 off air.
+    qint64 quietMs() const { return live() ? sinceSound_.elapsed() : 0; }
     // While on mic the programme is ducked and the microphone's audio is mixed over it.
     void setOnMic(bool on);
     void addMic(const QByteArray &frames);
@@ -88,7 +95,8 @@ private:
     BroadcastHub hub_;
     Player player_;
     QTimer silence_;
-    QElapsedTimer sinceAudio_;
+    QElapsedTimer sinceAudio_, sinceSound_;
+    QString dj_;
     QString problem_;
     std::optional<OnAir> outside_;
     QElapsedTimer outsideAt_;

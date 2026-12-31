@@ -108,6 +108,8 @@ private slots:
         QVERIFY(library.open(&error));
         Playlists playlists(dir.path(), library);
         ControlServer control(stations, profile, targets, library, playlists, keys);
+        Automation automation(stations, profile);
+        control.setAutomation(&automation);
         QVERIFY(control.listenLocal(dir.filePath("run/control.sock")));
 
         QStringList warnings;
@@ -328,6 +330,27 @@ private slots:
         QTRY_COMPARE(client->poll().value("poll").toMap().value("question").toString(), "Best?");
         activate("endPoll");
         QTRY_VERIFY(client->poll().value("poll").toMap().isEmpty());
+
+        // The watchdog, scheduler and listener cards.
+        for (const char *card : {"card-silence-recovery", "card-event-scheduler", "card-listener-inspector"})
+            QVERIFY(QMetaObject::invokeMethod(board, "addCard", Q_ARG(QVariant, card)));
+        QTRY_VERIFY(find(window->contentItem(), "armWatchdog"));
+        activate("armWatchdog");
+        QTRY_VERIFY(automation.watchdog().value("Enabled").toBool());
+        QTRY_VERIFY(find(window->contentItem(), "eventName"));
+        find(window->contentItem(), "eventName")->setProperty("text", "Station ID");
+        find(window->contentItem(), "eventPayload")->setProperty("text", "Airhorn");
+        activate("addEvent");
+        QTRY_COMPARE(automation.schedule().value("events").toArray().size(), 1);
+        if (!shot.isEmpty()) {
+            window->resize(1400, 2600);
+            board->setProperty("contentY", 0);
+            QTest::qWait(1500);
+            window->grabWindow().save(shot + ".automation.png");
+            board->setProperty("contentY", board->property("contentHeight").toReal() - board->height());
+            QTest::qWait(600);
+            window->grabWindow().save(shot + ".bottom.png");
+        }
         activate("emoji");
 
         // More columns, and another theme.

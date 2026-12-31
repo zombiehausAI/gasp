@@ -44,12 +44,13 @@ Column {
     CheckBox {
         id: sync
         objectName: "syncTheme"
+        text: "Use this theme for the console" // without it the box is centred
         checked: root.client.profile.SyncConsoleThemeWithWeb !== false
         onToggled: root.client.saveProfile({ SyncConsoleThemeWithWeb: checked })
         contentItem: Text {
             leftPadding: sync.indicator.width + 6
             verticalAlignment: Text.AlignVCenter
-            text: "Use this theme for the console"
+            text: sync.text
             color: Theme.muted
             font.pixelSize: 12
         }

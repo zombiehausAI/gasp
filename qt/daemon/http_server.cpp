@@ -1,8 +1,10 @@
 #include "http_server.h"
+#include "ingest.h"
 #include "art.h"
 #include "themes.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -43,7 +45,7 @@ constexpr qsizetype kMaxPost = 4096;
 
 // Who a listener is, for rate limits, votes, nicknames and bans: their address. A proxy on this
 // machine is trusted to name the address it forwarded; nothing else is.
-QByteArray listenerId(const QTcpSocket *socket, const Request &request) {
+QString clientAddress(const QTcpSocket *socket, const Request &request) {
     QHostAddress address = socket->peerAddress();
     if (address.isLoopback()) {
         const QHostAddress forwarded(QString::fromLatin1(request.headers.value("x-forwarded-for").split(',').last().trimmed()));
@@ -52,7 +54,11 @@ QByteArray listenerId(const QTcpSocket *socket, const Request &request) {
     }
     bool v4 = false;
     const quint32 mapped = address.toIPv4Address(&v4);
-    const QString text = v4 ? QHostAddress(mapped).toString() : address.toString();
+    return v4 ? QHostAddress(mapped).toString() : address.toString();
+}
+
+QByteArray listenerId(const QTcpSocket *socket, const Request &request) {
+    const QString text = clientAddress(socket, request);
     return QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex().left(16);
 }
 
@@ -69,7 +75,7 @@ void HttpServer::accept() {
     while (QTcpSocket *socket = server_.nextPendingConnection()) {
         socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
         connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-        http::serve(socket, kMaxPost, [this, socket](const Request &request) { handle(socket, request); });
+        http::serve(socket, kMaxPost, [this, socket](const Request &request) { handle(socket, request); }, true);
     }
 }
 
@@ -79,6 +85,14 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
         reply(socket, request, 200, {}, {},
               "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n"
               "Access-Control-Allow-Headers: Accept\r\n");
+        return;
+    }
+    if (request.method == "SOURCE" || request.method == "PUT") {
+        source(socket, request);
+        return;
+    }
+    if (request.method == "GET" && request.url.path() == "/admin/metadata") {
+        sourceTitle(socket, request);
         return;
     }
     if (request.method != "GET" && request.method != "HEAD" && request.method != "POST") {
@@ -166,6 +180,89 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
     }
 }
 
+bool HttpServer::sourceAllowed(QTcpSocket *socket, const Request &request, const Station &station) {
+    const QByteArray client = listenerId(socket, request);
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    if (failures_.size() > 10000)
+        failures_.clear();
+    Failures &failures = failures_[client];
+    if (now - failures.since > 60)
+        failures = {0, now};
+    if (failures.count >= 10) {
+        reply(socket, request, 429, "text/plain", "Too many wrong passwords; wait a minute");
+        return false;
+    }
+    QByteArray given = request.headers.value("ice-password");
+    const QByteArray auth = request.headers.value("authorization");
+    if (given.isEmpty() && auth.startsWith("Basic ")) {
+        const QByteArray pair = QByteArray::fromBase64(auth.mid(6).trimmed());
+        given = pair.mid(pair.indexOf(':') + 1);
+    }
+    if (given.isEmpty())
+        given = QUrlQuery(request.url).queryItemValue("pass", QUrl::FullyDecoded).toUtf8();
+    const auto hash = [](const QByteArray &data) { return QCryptographicHash::hash(data, QCryptographicHash::Sha256); };
+    const QByteArray password = station.text("IngestPassword").toUtf8();
+    if (password.isEmpty() || hash(given) != hash(password)) {
+        ++failures.count;
+        reply(socket, request, 401, "text/plain", "Wrong password",
+              "WWW-Authenticate: Basic realm=\"Gasp Ingest\"\r\n");
+        return false;
+    }
+    return true;
+}
+
+void HttpServer::source(QTcpSocket *socket, const Request &request) {
+    Station *station = stations_.byMountOrId(request.url.path().mid(1));
+    if (!station || station->sourceType() != SourceType::Ingest) {
+        reply(socket, request, 404, "text/plain", "No mount point here takes a DJ");
+        return;
+    }
+    if (!sourceAllowed(socket, request, *station))
+        return;
+    const QString format = IngestSource::formatFor(request.headers.value("content-type"));
+    if (format.isEmpty() || request.headers.value("transfer-encoding").toLower().contains("chunked")) {
+        reply(socket, request, 415, "text/plain", "Send MP3, AAC, Ogg or FLAC, not chunked");
+        return;
+    }
+    if (!station->live() || station->hasDj()) {
+        reply(socket, request, 403, "text/plain",
+              station->live() ? "A DJ is already connected" : "The station is off air");
+        return;
+    }
+    socket->write("HTTP/1.0 200 OK\r\n\r\n");
+    QString error;
+    const QString name = QString::fromUtf8(request.headers.value("ice-name")).simplified().left(100);
+    if (!station->connectDj(std::make_unique<IngestSource>(socket, request.body, format), name, &error)) {
+        qWarning().noquote() << error;
+        http::abort(socket);
+    }
+}
+
+// Icecast's way for a source client to say which song it is on.
+void HttpServer::sourceTitle(QTcpSocket *socket, const Request &request) {
+    const QUrlQuery query(request.url);
+    const auto value = [&](const char *key) {
+        QString raw = query.queryItemValue(QLatin1String(key), QUrl::FullyEncoded);
+        raw.replace('+', ' ');
+        return QUrl::fromPercentEncoding(raw.toLatin1()).simplified().left(200);
+    };
+    Station *station = stations_.byMountOrId(value("mount").mid(value("mount").startsWith('/') ? 1 : 0));
+    if (!station || station->sourceType() != SourceType::Ingest) {
+        reply(socket, request, 404, "text/plain", "No such mount point");
+        return;
+    }
+    if (!sourceAllowed(socket, request, *station))
+        return;
+    const QString song = value("song");
+    if (value("mode") == "updinfo" && !song.isEmpty()) {
+        const qsizetype dash = song.indexOf(" - ");
+        station->titleFromDj(dash < 0 ? song : song.mid(dash + 3), dash < 0 ? station->dj() : song.left(dash));
+    }
+    reply(socket, request, 200, "text/xml; charset=utf-8",
+          "<?xml version=\"1.0\"?>\n<iceresponse><message>Metadata update successful</message>"
+          "<return>1</return></iceresponse>\n");
+}
+
 // The only things a listener can change.
 void HttpServer::post(QTcpSocket *socket, const Request &request, const QString &path, Station &station) {
     if (path != "/api/chat" && path != "/api/requests" && path != "/api/reactions" && path != "/api/poll/vote") {
@@ -208,22 +305,27 @@ void HttpServer::stream(QTcpSocket *socket, const Request &request, Station &sta
         socket->disconnectFromHost();
         return;
     }
-    const auto send = [socket, chunked](const QByteArray &data) {
+    const quint64 id = hub.addListener(clientAddress(socket, request));
+    const auto send = [socket, chunked, &hub, id](const QByteArray &data) {
         if (socket->bytesToWrite() > kMaxBacklogBytes)
             return;
+        hub.sent(id, data.size());
         socket->write(chunked ? QByteArray::number(data.size(), 16) + "\r\n" + data + "\r\n" : data);
     };
     if (!hub.header().isEmpty())
         send(hub.header());
     for (const QByteArray &data : hub.preRoll())
         send(data);
-    hub.addListener();
     connect(&hub, &BroadcastHub::audio, socket, send);
+    connect(&hub, &BroadcastHub::kicked, socket, [socket, id](quint64 gone) {
+        if (gone == id)
+            socket->abort();
+    });
     connect(&hub, &BroadcastHub::liveChanged, socket, [socket](bool live) {
         if (!live)
             socket->disconnectFromHost();
     });
-    connect(socket, &QTcpSocket::disconnected, &hub, &BroadcastHub::removeListener);
+    connect(socket, &QTcpSocket::disconnected, &hub, [&hub, id] { hub.removeListener(id); });
 }
 
 void HttpServer::events(QTcpSocket *socket, Station &station) {

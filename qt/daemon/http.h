@@ -20,7 +20,9 @@ struct Request {
 
 // Reads one request from a TCP or local socket, then calls `handler`. Oversized, malformed and slow
 // requests are dropped.
-void serve(QIODevice *socket, qsizetype maxBody, std::function<void(const Request &)> handler);
+// With `sources`, SOURCE and PUT requests are handed over as soon as their headers are in: `body`
+// holds what has arrived so far and the rest is left on the socket.
+void serve(QIODevice *socket, qsizetype maxBody, std::function<void(const Request &)> handler, bool sources = false);
 
 QByteArray head(int status, const QByteArray &type, const QByteArray &extra = {});
 void reply(QIODevice *socket, const Request &request, int status, const QByteArray &type, const QByteArray &body,

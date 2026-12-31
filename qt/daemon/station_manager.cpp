@@ -2,6 +2,7 @@
 
 #include <QDebug>
 #include <QJsonArray>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QUuid>
 
@@ -37,9 +38,28 @@ bool validSetting(const QString &key, const QJsonValue &value) {
         return value.toInt(-1) >= 0 && value.toInt(-1) <= 150;
     if (key == "ShowOnMainPage" || key == "EnableChat" || key == "EnableSongRequests" || key == "EnableSongHistory")
         return value.isBool();
+    if (key == "IngestPassword") {
+        static const QRegularExpression password(QStringLiteral("^([!-~]{8,64})?$")); // empty: a new one
+        return value.isString() && password.match(value.toString()).hasMatch();
+    }
     if (key == "StationName" || key == "PageTitle" || key == "HostName" || key == "GenreTag")
         return text(200);
     return false;
+}
+
+// Anyone who knows it can broadcast, so there is no default: 1.x's "castpass" is replaced too.
+bool ensureIngestPassword(QJsonObject &config) {
+    if (config.value("SourceType").toInt(-1) != int(SourceType::Ingest))
+        return false;
+    const QString current = config.value("IngestPassword").toString();
+    if (!current.isEmpty() && current != "castpass")
+        return false;
+    static const char alphabet[] = "abcdefghijkmnpqrstuvwxyz23456789";
+    QString password;
+    for (int i = 0; i < 16; ++i)
+        password += QLatin1Char(alphabet[QRandomGenerator::system()->bounded(int(sizeof alphabet) - 1)]);
+    config.insert("IngestPassword", password);
+    return true;
 }
 
 const char *const kMirrored[] = {"StationName", "PageTitle", "HostName", "GenreTag", "AudioFormat", "Bitrate", "AppStreamVolume",
@@ -72,6 +92,7 @@ StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFa
             break;
         }
     }
+    bool generated = false;
     for (qsizetype i = 0; i < saved.size(); ++i) {
         QJsonObject config = saved[i];
         config.insert("IsPrimary", i == primary);
@@ -89,9 +110,15 @@ StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFa
                     config.insert(name, profile_.text(name, config.value(name).toString(name == "AudioFormat" ? "Mp3" : "")));
             }
         }
+        generated = ensureIngestPassword(config) || generated;
         stations_.append(create(config));
     }
     activeId_ = byId(profile_.activeStationId()) ? profile_.activeStationId() : stations_.first()->id();
+    if (generated) {
+        QString error;
+        if (!save(configs(), activeId_, &error))
+            qWarning().noquote() << error;
+    }
     connect(&targets_, &AudioTargets::changed, this, [this] {
         for (Station *station : std::as_const(stations_))
             station->retune(targets_.current());
@@ -253,6 +280,7 @@ bool StationManager::update(const QString &id, const QJsonObject &changes, QStri
             }
         }
     }
+    ensureIngestPassword(config);
     QList<QJsonObject> next = configs();
     next[stations_.indexOf(station)] = config;
     if (!save(next, activeId_, error))
@@ -318,7 +346,11 @@ QJsonObject StationManager::describe(const Station &station) const {
     const Station::OnAir now = station.onAir().value_or(Station::OnAir{});
     // For the built-in player, clients follow the more detailed "player" event.
     const bool outside = station.sourceType() != SourceType::Player;
-    return {{"nowTitle", outside ? now.track.title : QString()},
+    const bool ingest = station.sourceType() == SourceType::Ingest;
+    return {{"IngestPassword", ingest ? station.text("IngestPassword") : QString()},
+            {"dj", station.dj()},
+            {"quiet", station.quietMs() / 1000},
+            {"nowTitle", outside ? now.track.title : QString()},
             {"nowArtist", outside ? now.track.artist : QString()},
             {"nowPlaying", outside && now.playing},
             {"id", station.id()},

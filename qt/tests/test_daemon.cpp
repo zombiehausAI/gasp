@@ -967,6 +967,133 @@ private slots:
         daemon.waitForFinished();
     }
 
+    void takesADjFromASourceClient() {
+        Fixture f;
+        QString error;
+        QVERIFY2(f.stations.update(f.station.id(), {{"SourceType", 4}}, &error), qPrintable(error));
+        const QString password = f.station.text("IngestPassword");
+        QCOMPARE(password.size(), 16); // generated: there is no default
+        QVERIFY(!f.stations.update(f.station.id(), {{"IngestPassword", "short"}}, &error));
+        QVERIFY2(f.station.start(&error), qPrintable(error));
+        QCOMPARE(f.station.problem(), "waiting for a DJ");
+
+        const quint16 port = f.server.port();
+        QVERIFY(fetch(port, "/stream", -1, "SOURCE").startsWith("HTTP/1.1 401"));
+        QVERIFY(fetch(port, "/nowhere", -1, "PUT").startsWith("HTTP/1.1 404"));
+        QVERIFY(!f.station.hasDj());
+
+        QProcess dj;
+        dj.start("ffmpeg", {"-nostdin", "-v", "error", "-re", "-f", "lavfi", "-i", "sine=frequency=440",
+                            "-c:a", "libmp3lame", "-content_type", "audio/mpeg", "-ice_name", "Robin", "-f", "mp3",
+                            "icecast://source:" + password + "@127.0.0.1:" + QString::number(port) + "/stream"});
+        QVERIFY(dj.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(f.station.hasDj(), 8000);
+        QCOMPARE(f.station.dj(), "Robin");
+        QTRY_VERIFY_WITH_TIMEOUT(f.station.levelLeft() > 0.05, 8000);
+        QCOMPARE(f.station.onAir().value_or(Station::OnAir{}).track.artist, "Robin");
+
+        // The source client says what it is playing.
+        const QByteArray title = "/admin/metadata?mode=updinfo&mount=/stream&song=The+Band+-+A+Song&pass=";
+        QVERIFY(fetch(port, title + "wrong").startsWith("HTTP/1.1 401"));
+        QVERIFY(fetch(port, title + password.toUtf8()).contains("<return>1</return>"));
+        QCOMPARE(f.station.onAir().value_or(Station::OnAir{}).track.title, "A Song");
+        QCOMPARE(f.station.onAir().value_or(Station::OnAir{}).track.artist, "The Band");
+
+        // Only one at a time.
+        QTcpSocket second;
+        second.connectToHost(QHostAddress::LocalHost, port);
+        QVERIFY(second.waitForConnected(2000));
+        second.write("SOURCE /stream ICE/1.0\r\nice-password: " + password.toUtf8() + "\r\n\r\n");
+        QByteArray answer;
+        QTRY_VERIFY((answer += second.readAll()).startsWith("HTTP/1.1 403"));
+
+        dj.kill();
+        dj.waitForFinished();
+        QTRY_VERIFY_WITH_TIMEOUT(!f.station.hasDj(), 8000);
+        QCOMPARE(f.station.problem(), "waiting for a DJ");
+        QVERIFY(!f.station.onAir());
+        QVERIFY(f.station.live());
+
+        // Guessing is slowed down.
+        for (int i = 0; i < 10; ++i)
+            fetch(port, "/stream", -1, "SOURCE");
+        QVERIFY(fetch(port, "/stream", -1, "SOURCE").startsWith("HTTP/1.1 429"));
+    }
+
+    void listsAndKicksListeners() {
+        Fixture f;
+        QString error;
+        QVERIFY2(f.station.start(&error), qPrintable(error));
+        QTcpSocket socket;
+        socket.connectToHost(QHostAddress::LocalHost, f.server.port());
+        QVERIFY(socket.waitForConnected(2000));
+        socket.write("GET /stream HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.7\r\n\r\n");
+        QTRY_COMPARE(f.station.hub().listeners(), 1);
+        QTRY_VERIFY(f.station.hub().audience().first().bytes > 0);
+        QCOMPARE(f.station.hub().audience().first().address, "203.0.113.7");
+        QVERIFY(!f.station.hub().kick(999));
+        QVERIFY(f.station.hub().kick(f.station.hub().audience().first().id));
+        QTRY_COMPARE(socket.state(), QAbstractSocket::UnconnectedState);
+        QTRY_COMPARE(f.station.hub().listeners(), 0);
+        QCOMPARE(f.station.hub().peak(), 1);
+    }
+
+    void watchdogActsOnSilence() {
+        Fixture f;
+        Automation automation(f.stations, f.profile);
+        QString error;
+        QVERIFY(!automation.setWatchdog({{"SilenceSeconds", 1}}, &error));
+        QVERIFY(!automation.setWatchdog({{"FallbackSound", "nothing"}}, &error));
+        QVERIFY2(automation.setWatchdog({{"Enabled", true}, {"SilenceSeconds", 3}}, &error), qPrintable(error));
+        QVERIFY2(f.stations.update(f.station.id(), {{"SourceType", 1}}, &error), qPrintable(error));
+        QVERIFY2(f.station.start(&error), qPrintable(error)); // the player, with nothing queued
+        QTRY_VERIFY_WITH_TIMEOUT(automation.watchdog().value("silent").toBool(), 7000);
+        QCOMPARE(automation.watchdog().value("incidents").toInt(), 1);
+        // The fallback sound is heard on air, and does not count as the programme coming back.
+        QTRY_VERIFY_WITH_TIMEOUT(f.station.levelLeft() > 0.05, 3000);
+        QVERIFY(automation.watchdog().value("quiet").toInt() >= 3);
+    }
+
+    void runsScheduledEvents() {
+        Fixture f;
+        Automation automation(f.stations, f.profile);
+        QString error;
+        QVERIFY(!automation.changeSchedule({{"add", QJsonObject{{"Name", "x"}}}}, &error));
+        QVERIFY2(automation.changeSchedule({{"add", QJsonObject{{"Name", "Half past"}, {"ActionType", 1},
+                                                                 {"ActionPayload", "Stay tuned"}, {"Minute", 30}}}},
+                                           &error),
+                 qPrintable(error));
+        QVERIFY(automation.changeSchedule({{"add", QJsonObject{{"Name", "Vote"}, {"ActionType", 3},
+                                                                {"ActionPayload", "Next? | Rock | Jazz"},
+                                                                {"TriggerType", 2}, {"IntervalMinutes", 10}}}},
+                                          &error));
+        const auto messages = [&] { return f.stations.social().messages(f.station.id()).size(); };
+        const auto poll = [&] { return f.stations.social().pollEvent(f.station.id()).value("poll").toObject(); };
+        const QDateTime start(QDate(2030, 1, 1), QTime(10, 29, 0));
+        automation.check(start);
+        QCOMPARE(messages(), 0);
+        automation.check(start.addSecs(59));
+        QCOMPARE(messages(), 0);
+        automation.check(start.addSecs(61));
+        QCOMPARE(messages(), 1);
+        automation.check(start.addSecs(62)); // once per time it is due
+        QCOMPARE(messages(), 1);
+        QVERIFY(poll().isEmpty());
+        automation.check(start.addSecs(600));
+        QCOMPARE(poll().value("question").toString(), "Next?");
+        automation.check(start.addSecs(3661)); // the next hour's half past
+        QCOMPARE(messages(), 2);
+
+        const QString id = automation.schedule().value("events").toArray().first().toObject().value("Id").toString();
+        QVERIFY(automation.changeSchedule({{"fire", id}}, &error));
+        QCOMPARE(messages(), 3);
+        QVERIFY(automation.changeSchedule({{"toggle", id}, {"on", false}}, &error));
+        automation.check(start.addSecs(7261));
+        QCOMPARE(messages(), 3);
+        QVERIFY(automation.changeSchedule({{"remove", id}}, &error));
+        QCOMPARE(automation.schedule().value("events").toArray().size(), 1);
+    }
+
     void onlyOneEngine() {
         QTemporaryDir dir;
         InstanceLock first(dir.path());

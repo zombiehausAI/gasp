@@ -16,7 +16,7 @@ constexpr int kRequestTimeoutMs = 10000;
 bool parse(const QByteArray &data, Request *request) {
     const QList<QByteArray> lines = data.split('\n');
     const QList<QByteArray> first = lines.value(0).trimmed().split(' ');
-    if (first.size() != 3 || !first[1].startsWith('/') || !first[2].startsWith("HTTP/"))
+    if (first.size() != 3 || !first[1].startsWith('/') || !(first[2].startsWith("HTTP/") || first[2].startsWith("ICE/")))
         return false;
     request->method = first[0];
     request->url = QUrl::fromEncoded("http://local" + first[1]);
@@ -46,13 +46,14 @@ QByteArray reason(int status) {
 
 } // namespace
 
-void serve(QIODevice *socket, qsizetype maxBody, std::function<void(const Request &)> handler) {
+void serve(QIODevice *socket, qsizetype maxBody, std::function<void(const Request &)> handler, bool sources) {
     struct State {
         QByteArray buffer;
         Request request;
         qsizetype bodyStart = -1;
         qsizetype bodySize = 0;
         bool done = false;
+        bool handedOver = false;
     };
     auto state = std::make_shared<State>();
     auto *timeout = new QTimer(socket);
@@ -60,7 +61,9 @@ void serve(QIODevice *socket, qsizetype maxBody, std::function<void(const Reques
     QObject::connect(timeout, &QTimer::timeout, socket, [socket] { abort(socket); });
     timeout->start(kRequestTimeoutMs);
 
-    const auto read = [socket, maxBody, handler = std::move(handler), state, timeout] {
+    const auto read = [socket, maxBody, sources, handler = std::move(handler), state, timeout] {
+        if (state->handedOver)
+            return; // what follows belongs to whoever took the request
         const QByteArray data = socket->readAll();
         if (state->done)
             return; // one request per connection
@@ -75,6 +78,14 @@ void serve(QIODevice *socket, qsizetype maxBody, std::function<void(const Reques
             bool sizeOk = true;
             if (!parse(state->buffer.left(end), &state->request)) {
                 abort(socket);
+                return;
+            }
+            if (sources && (state->request.method == "SOURCE" || state->request.method == "PUT")) {
+                state->done = state->handedOver = true;
+                timeout->stop();
+                state->request.body = state->buffer.mid(end + 4);
+                state->buffer.clear();
+                handler(state->request);
                 return;
             }
             const QByteArray length = state->request.headers.value("content-length");

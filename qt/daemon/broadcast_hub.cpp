@@ -1,5 +1,7 @@
 #include "broadcast_hub.h"
 
+#include <QDateTime>
+
 namespace gasp {
 
 void BroadcastHub::setLive(bool live) {
@@ -38,6 +40,30 @@ void BroadcastHub::push(const QByteArray &data) {
     while (preRollSize_ > kPreRollBytes && preRoll_.size() > 1)
         preRollSize_ -= preRoll_.takeFirst().size();
     emit audio(data);
+}
+
+quint64 BroadcastHub::addListener(const QString &address) {
+    const quint64 id = ++lastId_;
+    audience_.insert(id, {id, address, QDateTime::currentSecsSinceEpoch(), 0});
+    peak_ = std::max(peak_, ++listeners_);
+    return id;
+}
+
+void BroadcastHub::removeListener(quint64 id) {
+    if (audience_.remove(id))
+        --listeners_;
+}
+
+void BroadcastHub::sent(quint64 id, qint64 bytes) {
+    if (const auto found = audience_.find(id); found != audience_.end())
+        found->bytes += bytes;
+}
+
+bool BroadcastHub::kick(quint64 id) {
+    if (!audience_.contains(id))
+        return false;
+    emit kicked(id);
+    return true;
 }
 
 } // namespace gasp

@@ -8,7 +8,7 @@ Column {
     readonly property var sources: [
         { id: 3, name: "System mix (everything you hear)" }, { id: 0, name: "One application" },
         { id: 2, name: "Audio device" }, { id: 1, name: "Built-in player" },
-        { id: 4, name: "Icecast ingest (not built yet)" }]
+        { id: 4, name: "Icecast ingest (a DJ streams in)" }]
     // Edits not yet saved, and which station they belong to; another station never sees them.
     property var draft: ({ id: "", values: ({}) })
     readonly property var edited: station && draft.id === station.id ? draft.values : ({})
@@ -66,6 +66,37 @@ Column {
                    (root.client.targets.sinks || []).map(s => ({ id: s.id, name: "Output of " + s.name }))), "CaptureDeviceId")
         currentIndex: model.findIndex(e => e.id === root.value("CaptureDeviceId"))
         onActivated: root.set("CaptureDeviceId", currentValue)
+    }
+    // What to give the DJ's software (BUTT, Mixxx, ffmpeg...).
+    Column {
+        visible: root.station !== undefined && root.station.SourceType === 4 && root.value("SourceType") === 4
+        width: parent.width
+        spacing: 4
+        Label { text: root.station && root.station.dj ? "DJ connected" : "For the DJ's software (Icecast 2)" }
+        PlainText {
+            width: parent.width
+            wrapMode: Text.WrapAnywhere
+            text: root.station ? (root.station.dj
+                  || "Server " + root.client.host + ", port " + root.client.state.port + ", mount /" + root.station.mount
+                  + ", user source") : ""
+        }
+        Row {
+            width: parent.width
+            spacing: 6
+            GField {
+                id: password
+                width: parent.width - reveal.width - 6
+                echoMode: reveal.shown ? TextInput.Normal : TextInput.Password
+                text: root.value("IngestPassword")
+                onTextEdited: root.set("IngestPassword", text)
+            }
+            GButton {
+                id: reveal
+                property bool shown: false
+                text: shown ? "Hide" : "Show"
+                onClicked: shown = !shown
+            }
+        }
     }
     Label { text: "Format" }
     GCombo {

@@ -327,12 +327,18 @@ Flickable {
                                : delegate.cardId === "card-media-player" ? media
                                : delegate.cardId === "card-audio-processor" ? processor
                                : delegate.cardId === "card-audio-routing" ? mixer
-                               : delegate.cardId === "card-playlist-manager" ? music : pending
+                               : delegate.cardId === "card-playlist-manager" ? music
+                               : delegate.cardId === "card-listener-inspector" ? audience
+                               : delegate.cardId === "card-silence-recovery" ? watchdog
+                               : delegate.cardId === "card-event-scheduler" ? schedule : pending
             }
         }
         onItemAdded: Qt.callLater(board.arrange)
     }
 
+    Component { id: audience; ListenersCard { client: board.client } }
+    Component { id: watchdog; WatchdogCard { client: board.client } }
+    Component { id: schedule; SchedulerCard { client: board.client } }
     Component { id: vu; VuCard { client: board.client } }
     Component { id: mixer; MixerCard { client: board.client } }
     Component { id: equaliser; EqCard { client: board.client } }

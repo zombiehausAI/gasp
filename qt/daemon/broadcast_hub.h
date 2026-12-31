@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QList>
+#include <QMap>
 #include <QObject>
 
 namespace gasp {
@@ -18,17 +19,31 @@ public:
     QByteArray header() const { return header_; }
     void setLive(bool live);
     void push(const QByteArray &data);
-    void addListener() { ++listeners_; }
-    void removeListener() { --listeners_; }
+    struct Listener {
+        quint64 id = 0;
+        QString address;
+        qint64 since = 0; // seconds since the epoch
+        qint64 bytes = 0;
+    };
+    quint64 addListener(const QString &address);
+    void removeListener(quint64 id);
+    void sent(quint64 id, qint64 bytes);
+    bool kick(quint64 id);
+    QList<Listener> audience() const { return audience_.values(); }
+    int peak() const { return peak_; }
 signals:
     void audio(const QByteArray &data);
     void liveChanged(bool live);
+    void kicked(quint64 id);
 private:
     QList<QByteArray> preRoll_;
     QByteArray header_;
     bool inHeader_ = false;
     qsizetype preRollSize_ = 0;
     int listeners_ = 0;
+    int peak_ = 0;
+    quint64 lastId_ = 0;
+    QMap<quint64, Listener> audience_;
     bool live_ = false;
 };
 

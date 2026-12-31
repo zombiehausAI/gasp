@@ -17,6 +17,8 @@ pkg_check_modules(LIBS REQUIRED IMPORTED_TARGET sqlite3 taglib)
 
 add_library(gaspcore STATIC
     daemon/art.cpp
+    daemon/automation.cpp
+    daemon/ingest.cpp
     daemon/audio_source.cpp
     daemon/broadcast_hub.cpp
     daemon/control_server.cpp
@@ -80,7 +82,8 @@ if(Qt6Quick_FOUND)
                   ui/qml/ParamSlider.qml ui/qml/EqCard.qml ui/qml/ProcessorCard.qml
                   ui/qml/SoundCard.qml ui/qml/PlainText.qml ui/qml/ChatCard.qml ui/qml/RequestsCard.qml
                   ui/qml/MediaCard.qml
-                  ui/qml/AuditionStrip.qml ui/qml/ProfileMenu.qml ui/qml/RemotesDialog.qml ui/qml/PollCard.qml ui/qml/BrandingCard.qml ui/qml/ColumnsMenu.qml)
+                  ui/qml/AuditionStrip.qml ui/qml/ProfileMenu.qml ui/qml/RemotesDialog.qml ui/qml/PollCard.qml ui/qml/BrandingCard.qml ui/qml/ColumnsMenu.qml
+                  ui/qml/ListenersCard.qml ui/qml/WatchdogCard.qml ui/qml/SchedulerCard.qml)
     target_include_directories(gaspui PUBLIC ui)
     target_link_libraries(gaspui PUBLIC Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 

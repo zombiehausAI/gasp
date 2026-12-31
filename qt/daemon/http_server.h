@@ -23,6 +23,10 @@ private:
     void handle(QTcpSocket *socket, const http::Request &request);
     void stream(QTcpSocket *socket, const http::Request &request, Station &station);
     void events(QTcpSocket *socket, Station &station);
+    void source(QTcpSocket *socket, const http::Request &request);
+    void sourceTitle(QTcpSocket *socket, const http::Request &request);
+    // Checks a DJ's password, slowing down an address that keeps getting it wrong.
+    bool sourceAllowed(QTcpSocket *socket, const http::Request &request, const Station &station);
     void post(QTcpSocket *socket, const http::Request &request, const QString &path, Station &station);
     void asset(QTcpSocket *socket, const http::Request &request, const Station &station);
     QJsonObject stats(Station &station) const;
@@ -34,6 +38,11 @@ private:
     StationManager &stations_;
     const Profile &profile_;
     QTcpServer server_;
+    struct Failures {
+        int count = 0;
+        qint64 since = 0;
+    };
+    QHash<QByteArray, Failures> failures_;
 };
 
 } // namespace gasp

@@ -100,10 +100,6 @@ bool Station::encoderSettings(Format *format, QString *error) const {
 bool Station::start(QString *error) {
     if (live())
         return true;
-    if (sourceType() == SourceType::Ingest) {
-        *error = QStringLiteral("Icecast ingest is not supported yet; choose another source");
-        return false;
-    }
     Format format;
     if (!encoderSettings(&format, error))
         return false;
@@ -112,6 +108,7 @@ bool Station::start(QString *error) {
         return false;
     hub_.setLive(true);
     sinceAudio_.start();
+    sinceSound_.start();
     filled_ = 0;
     duck_ = 1;
     mic_.clear();
@@ -141,6 +138,10 @@ void Station::openSource() {
         setProblem({});
         return;
     }
+    if (sourceType() == SourceType::Ingest) { // connectDj supplies the source
+        setProblem(QStringLiteral("waiting for a DJ"));
+        return;
+    }
     capture_ = resolveCapture(sourceType(), text("TargetProcessName"), text("CaptureDeviceId"), targets_);
     if (capture_.kind == Capture::Idle) {
         setProblem(sourceType() == SourceType::App ? QStringLiteral("waiting for the app")
@@ -163,7 +164,42 @@ void Station::openSource() {
     }
 }
 
+bool Station::connectDj(std::unique_ptr<AudioSource> source, const QString &name, QString *error) {
+    if (!live() || sourceType() != SourceType::Ingest || hasDj()) {
+        *error = hasDj() ? QStringLiteral("a DJ is already connected") : QStringLiteral("not accepting a DJ");
+        return false;
+    }
+    AudioSource *added = source.get();
+    source_ = std::move(source);
+    connect(added, &AudioSource::pcm, this, &Station::take);
+    // Queued: the source is destroyed in answer, which it must not be from inside its own signal.
+    connect(added, &AudioSource::failed, this, [this, added](const QString &reason) {
+        if (source_.get() != added)
+            return;
+        qInfo().noquote() << reason;
+        closeSource();
+        setOutside(std::nullopt);
+        setProblem(QStringLiteral("waiting for a DJ"));
+        emit changed();
+    }, Qt::QueuedConnection);
+    if (!source_->start(error)) {
+        source_.reset();
+        return false;
+    }
+    dj_ = name.isEmpty() ? QStringLiteral("Guest DJ") : name;
+    setProblem({});
+    titleFromDj(QStringLiteral("Live Guest Set"), dj_);
+    emit changed();
+    return true;
+}
+
+void Station::titleFromDj(const QString &title, const QString &artist) {
+    if (hasDj())
+        setOutside(Track{{}, {}, title, artist, {}, 0}, 0, true);
+}
+
 void Station::closeSource() {
+    dj_.clear();
     if (source_) {
         source_->stop();
         source_->disconnect(this);
@@ -243,6 +279,16 @@ void Station::deliver(QByteArray pcm) {
     buffer_.resize(count);
     for (qsizetype i = 0; i < count; ++i)
         buffer_[i] = samples[i] / 32768.0f;
+    // Before effects are mixed in, so that a watchdog's own alarm does not count as programme.
+    const auto heard = [](const QByteArray &frames) {
+        const auto *data = reinterpret_cast<const qint16 *>(frames.constData());
+        for (qsizetype i = 0; i < frames.size() / 2; ++i)
+            if (std::abs(int(data[i])) > 65) // -54 dB, as 1.x
+                return true;
+        return false;
+    };
+    if (heard(pcm) || heard(mic_))
+        sinceSound_.restart();
     dsp_.programme(buffer_.data(), count / 2);
 
     const double volume = std::clamp(config_.value("AppStreamVolume").toInt(100), 0, 150) / 100.0;

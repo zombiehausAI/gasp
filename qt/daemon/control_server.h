@@ -1,4 +1,5 @@
 #pragma once
+#include "automation.h"
 #include "http.h"
 #include "library.h"
 #include "mpris.h"
@@ -21,6 +22,7 @@ public:
                   Playlists &playlists, ApiKeys &keys, QObject *parent = nullptr);
     void setListenerPort(quint16 port) { listenerPort_ = port; }
     void setMpris(Mpris *mpris) { mpris_ = mpris; }
+    void setAutomation(Automation *automation) { automation_ = automation; }
     // Plays one track to this machine's speakers only; it never reaches a station.
     Player &audition() { return audition_; }
     bool listenLocal(const QString &socketPath);
@@ -34,6 +36,8 @@ private:
     void listenerRoutes(QIODevice *socket, const http::Request &request);
     void auditionRoutes(QIODevice *socket, const http::Request &request);
     void profileRoutes(QIODevice *socket, const http::Request &request);
+    void automationRoutes(QIODevice *socket, const http::Request &request);
+    void listeners(QIODevice *socket, const http::Request &request);
     void artRoute(QIODevice *socket, const http::Request &request);
     QJsonObject auditionState() const;
     // Chat, requests or history of one station, with whether the feature is on.
@@ -54,6 +58,7 @@ private:
     Playlists &playlists_;
     quint16 listenerPort_ = 0;
     Mpris *mpris_ = nullptr;
+    Automation *automation_ = nullptr;
     ApiKeys &keys_;
     QLocalServer local_;
     std::unique_ptr<QTcpServer> tcp_;

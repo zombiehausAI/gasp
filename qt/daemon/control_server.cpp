@@ -2,6 +2,7 @@
 #include "art.h"
 #include "themes.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -198,6 +199,10 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
             error(400, reason);
     } else if (path == "/v1/chat" || path == "/v1/requests" || path == "/v1/history" || path == "/v1/poll") {
         listenerRoutes(socket, request);
+    } else if (path == "/v1/listeners") {
+        listeners(socket, request);
+    } else if ((path == "/v1/watchdog" || path == "/v1/schedule") && automation_) {
+        automationRoutes(socket, request);
     } else if (path == "/v1/themes" && get) {
         ok({{"themes", themes(profile_.dataDir())}, {"directory", profile_.dataDir() + "/themes"}});
     } else if (path == "/v1/audition") {
@@ -258,6 +263,50 @@ int number(const QUrlQuery &query, const QString &key, int fallback, int max) {
 }
 
 } // namespace
+
+// Who is listening to the station named in "station", or else the selected one; POST {kick: id}.
+void ControlServer::listeners(QIODevice *socket, const http::Request &request) {
+    const auto error = [&](int status, const QString &message) {
+        http::json(socket, request, QJsonDocument(QJsonObject{{"error", message}}), status);
+    };
+    const QJsonObject body = QJsonDocument::fromJson(request.body).object();
+    const QString named = request.method == "GET" ? QUrlQuery(request.url).queryItemValue("station")
+                                                  : body.value("station").toString();
+    Station *station = named.isEmpty() ? stations_.active() : stations_.byId(named);
+    if (!station) {
+        error(404, "no such station");
+        return;
+    }
+    BroadcastHub &hub = station->hub();
+    if (request.method == "POST" && !hub.kick(quint64(body.value("kick").toInteger()))) {
+        error(404, "no such listener");
+        return;
+    }
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    QJsonArray list;
+    for (const BroadcastHub::Listener &listener : hub.audience()) {
+        if (list.size() >= 500) // "count" says how many there are in all
+            break;
+        list.append(QJsonObject{{"id", qint64(listener.id)}, {"address", listener.address},
+                                {"seconds", now - listener.since}, {"bytes", listener.bytes}});
+    }
+    http::json(socket, request, QJsonDocument(QJsonObject{{"station", station->id()}, {"count", hub.listeners()},
+                                                          {"peak", hub.peak()}, {"format", station->format()},
+                                                          {"bitrate", station->bitrate()}, {"listeners", list}}));
+}
+
+void ControlServer::automationRoutes(QIODevice *socket, const http::Request &request) {
+    const bool watchdog = request.url.path() == "/v1/watchdog";
+    if (request.method == "POST") {
+        const QJsonObject body = QJsonDocument::fromJson(request.body).object();
+        QString reason;
+        if (!(watchdog ? automation_->setWatchdog(body, &reason) : automation_->changeSchedule(body, &reason))) {
+            http::json(socket, request, QJsonDocument(QJsonObject{{"error", reason}}), 400);
+            return;
+        }
+    }
+    http::json(socket, request, QJsonDocument(watchdog ? automation_->watchdog() : automation_->schedule()));
+}
 
 // /v1/stations/{id}[/{start|stop|select|queue|player}]
 void ControlServer::station(QIODevice *socket, const http::Request &request) {

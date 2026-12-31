@@ -54,6 +54,9 @@ Separate from the public listener port. HTTP with JSON bodies; errors are `{"err
 | GET `/v1/profile` | | Editable settings, named as in the profile file |
 | PATCH `/v1/profile` | Any subset | Applied together or not at all |
 | GET `/v1/events` | | Server-sent events: `state`, `targets`, `layout`, `mic`, `soundboard`, `eq`, `processor`, `chat`, `requests`, `history`, `poll` (as the routes above, for the active station), `library`, `playlists` `player` (active station, at most 5 a second) and `audition` on change, `levels` 20 times a second (with `reduction`: processor limiter, low, mid, high in dB) |
+| GET, POST `/v1/listeners` | query `station` (default: the active one); POST `{kick: id}` | `{station, count, peak, format, bitrate, listeners: [{id, address, seconds, bytes}]}` |
+| GET, POST `/v1/watchdog` | any of `Enabled`, `SilenceSeconds` (3–30), `FallbackSound`, `AutoPlayBackup`, or `{reset: true}` | Settings, `quiet` (seconds), `silent`, `incidents` |
+| GET, POST `/v1/schedule` | one of `{enabled}`, `{add: {Name, ActionType, ActionPayload, TriggerType, Minute, Hour, IntervalMinutes}}`, `{remove: id}`, `{toggle: id, on}`, `{fire: id}` | `{enabled, events}`, with `nextSeconds`. `ActionType`: 0 sound, 1 chat message, 2 web theme, 3 poll (`question \| option \| option`). `TriggerType`: 0 hourly, 1 daily, 2 interval. Actions apply to the active station |
 
 Each entry in `stations` has `id`, `name`, `mount`, `primary`, `live`, `listeners`, `problem`
 (why a live station is silent or cannot start) and its `SourceType`, `TargetProcessName`,
@@ -66,6 +69,8 @@ built-in player, `nowTitle`, `nowArtist` and `nowPlaying` come from MPRIS.
 GET routes of 1.x for the player, plus `POST /api/chat`, `/api/requests`, `/api/reactions` and `/api/poll/vote`
 (`/api/{station}/…` or `?station=`), and `GET /api/albumart` for the built-in player's current cover. Posts need `Content-Type: application/json`, at most 4 KiB.
 Over the limit is 429. There are no clear or moderation routes here.
+
+A station whose source is Icecast ingest (`SourceType` 4) also takes `SOURCE /{mount}` and `PUT /{mount}` from one DJ at a time (MP3, AAC, Ogg or FLAC, not chunked), and `GET /admin/metadata?mode=updinfo&mount=/{mount}&song=Artist+-+Title`. Both need the station's `IngestPassword` (HTTP Basic, `ice-password` or `pass`); ten wrong ones in a minute block an address for the rest of it.
 
 ## To add
 

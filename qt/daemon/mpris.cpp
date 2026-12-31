@@ -146,6 +146,8 @@ void Mpris::apply(const QList<Player> &players) {
 
     for (Station *station : stations_.all()) {
         const QString id = station->id();
+        if (station->sourceType() == SourceType::Ingest)
+            continue; // the DJ says what is playing
         if (!wanted(*station)) {
             chosen_.remove(id);
             station->setOutside(std::nullopt);

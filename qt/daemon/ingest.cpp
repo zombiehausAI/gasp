@@ -1,0 +1,104 @@
+#include "ingest.h"
+
+#include <QTcpSocket>
+
+namespace gasp {
+
+namespace {
+constexpr qint64 kBuffer = 64 * 1024; // beyond this the DJ's connection is made to wait
+}
+
+QString IngestSource::formatFor(const QByteArray &contentType) {
+    const QByteArray type = contentType.split(';').first().trimmed().toLower();
+    if (type.isEmpty() || type == "audio/mpeg" || type == "audio/mp3")
+        return QStringLiteral("mp3"); // as Icecast assumes
+    if (type == "audio/aac" || type == "audio/aacp")
+        return QStringLiteral("aac");
+    if (type == "audio/ogg" || type == "application/ogg" || type == "audio/opus")
+        return QStringLiteral("ogg");
+    if (type == "audio/flac")
+        return QStringLiteral("flac");
+    return {};
+}
+
+IngestSource::IngestSource(QTcpSocket *socket, QByteArray initial, QString format, QObject *parent)
+    : AudioSource(parent), socket_(socket), initial_(std::move(initial)), format_(std::move(format)) {
+    silent_.setSingleShot(true);
+    silent_.setInterval(kSilentMs);
+    connect(&silent_, &QTimer::timeout, this, [this] { end(QStringLiteral("the DJ stopped sending")); });
+}
+
+IngestSource::~IngestSource() { stop(); }
+
+bool IngestSource::start(QString *error) {
+    process_ = std::make_unique<QProcess>();
+    process_->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    QProcess *p = process_.get();
+    connect(p, &QProcess::readyReadStandardOutput, this, [this, p] {
+        partial_ += p->readAllStandardOutput();
+        const qsizetype whole = partial_.size() / kFrameBytes * kFrameBytes;
+        if (whole == 0)
+            return;
+        const QByteArray frames = partial_.left(whole);
+        partial_.remove(0, whole);
+        emit pcm(frames);
+    });
+    connect(p, &QProcess::finished, this, [this] { end(QStringLiteral("the DJ's stream could not be decoded")); });
+    connect(p, &QProcess::bytesWritten, this, &IngestSource::pump);
+    // -re: at the speed it plays, so a client that sends faster is simply made to wait.
+    p->start(QStringLiteral("ffmpeg"),
+             {"-hide_banner", "-loglevel", "error", "-protocol_whitelist", "pipe", "-re", "-probesize", "32768",
+              "-analyzeduration", "0", "-f", format_, "-i", "pipe:0", "-vn", "-f", "s16le", "-ar",
+              QString::number(kSampleRate), "-ac", QString::number(kChannels), "-flush_packets", "1", "pipe:1"});
+    if (!p->waitForStarted(3000)) {
+        *error = QStringLiteral("could not start ffmpeg: ") + p->errorString();
+        process_.reset();
+        return false;
+    }
+    if (!socket_)
+        return false;
+    socket_->setReadBufferSize(kBuffer);
+    connect(socket_, &QTcpSocket::readyRead, this, &IngestSource::pump);
+    connect(socket_, &QTcpSocket::disconnected, this, [this] { end(QStringLiteral("the DJ disconnected")); });
+    p->write(initial_);
+    initial_.clear();
+    silent_.start();
+    pump();
+    return true;
+}
+
+void IngestSource::pump() {
+    if (!process_ || !socket_)
+        return;
+    while (process_->bytesToWrite() < kBuffer && socket_->bytesAvailable() > 0) {
+        process_->write(socket_->read(16 * 1024));
+        silent_.start();
+    }
+}
+
+void IngestSource::end(const QString &reason) {
+    if (ended_)
+        return;
+    ended_ = true;
+    silent_.stop();
+    emit failed(reason);
+}
+
+void IngestSource::stop() {
+    ended_ = true;
+    silent_.stop();
+    if (process_) {
+        process_->disconnect(this);
+        process_->kill();
+        process_->waitForFinished(1000);
+        process_.reset();
+    }
+    if (socket_) {
+        socket_->disconnect(this);
+        QTcpSocket *socket = socket_;
+        socket_.clear();
+        socket->abort(); // deletes itself once disconnected
+    }
+}
+
+} // namespace gasp

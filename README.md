@@ -48,10 +48,13 @@
 - **Console:** cards you can drag, collapse, add and remove; two to six columns with names and width presets; VU meters.
 - **Themes:** the eleven 1.x themes and your own from `~/.gasp/themes`, for the web player and the console.
 - **Remote control:** a separate management port that needs an API key, over TLS, with saved connections in the console (`gasp connect <name>`).
+- **A DJ from elsewhere:** set a station's source to Icecast ingest and give the DJ the server, port, mount and password shown in Station Settings. BUTT, Mixxx and FFmpeg work as they do with Icecast 2. The password goes over plain HTTP, so use a network you trust, a VPN, or a TLS proxy.
+- **Automation:** a dead-air watchdog that restarts a stopped player or sounds an alarm, and a scheduler that plays sounds, posts in the chat, switches themes or starts polls by the clock.
+- **Listeners:** who is connected, for how long, with a button to disconnect them.
 
 ## Not there yet
 
-A full release, profile import and export, Icecast ingest, voice effects, AI DJ, scheduler, relaying and plugins. Cards for these show "Not built yet".
+A full release, profile import and export, voice effects, AI DJ, relaying and plugins. Cards for these show "Not built yet".
 
 Capturing one application follows a single audio stream, so an application with several (such as a browser) is only partly captured.
 
