@@ -226,6 +226,17 @@ private slots:
         QTRY_COMPARE(client->player().value("title").toString(), "First");
         QTRY_VERIFY(find(window->contentItem(), "cover")
                     && find(window->contentItem(), "cover")->property("source").toString().startsWith("data:image/png"));
+
+        // Dynamic theming: the console takes its colours from that cover.
+        const QColor plain = window->color();
+        QVERIFY(QMetaObject::invokeMethod(board->property("client").value<QObject *>(), "saveProfile",
+                                          Q_ARG(QVariantMap, QVariantMap({{"EnableDynamicBackdrop", true}}))));
+        QTRY_VERIFY_WITH_TIMEOUT(window->color() != plain, 8000);
+        if (const QString shot = qEnvironmentVariable("GASP_UI_SHOT"); !shot.isEmpty())
+            window->grabWindow().save(shot + ".dynamic.png");
+        QVERIFY(QMetaObject::invokeMethod(board->property("client").value<QObject *>(), "saveProfile",
+                                          Q_ARG(QVariantMap, QVariantMap({{"EnableDynamicBackdrop", false}}))));
+        QTRY_COMPARE_WITH_TIMEOUT(window->color(), plain, 8000);
         // A private preview, started as the queue's headphone button does.
         client->call("POST", "/v1/audition", {}, {{"action", "start"}, {"station", station.id()},
                                                    {"entry", station.player().queue().last().id}});

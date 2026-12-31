@@ -1,6 +1,8 @@
 #include "daemon_client.h"
 #include "remotes.h"
 
+#include <QColor>
+#include <QImage>
 #include <QJsonArray>
 #include <QFile>
 #include <QFileInfo>
@@ -61,6 +63,38 @@ QNetworkRequest DaemonClient::request(const QString &path) const {
 }
 
 void DaemonClient::setLive(bool live) { send("POST", live ? "/v1/broadcast/start" : "/v1/broadcast/stop"); }
+
+// The same choice as the web player makes: the average for the tint, the most saturated pixel for the accent.
+QVariantMap DaemonClient::artColors(const QString &dataUrl, bool lightTheme) {
+    const QByteArray data = QByteArray::fromBase64(dataUrl.mid(dataUrl.indexOf(',') + 1).toLatin1());
+    const QImage image = QImage::fromData(data).scaled(32, 32).convertToFormat(QImage::Format_ARGB32);
+    qint64 red = 0, green = 0, blue = 0, count = 0;
+    int saturation = 40; // below this there is no colour to speak of
+    QColor accent;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QRgb pixel = image.pixel(x, y);
+            if (qAlpha(pixel) < 128)
+                continue;
+            red += qRed(pixel), green += qGreen(pixel), blue += qBlue(pixel), ++count;
+            const int high = std::max({qRed(pixel), qGreen(pixel), qBlue(pixel)});
+            const int low = std::min({qRed(pixel), qGreen(pixel), qBlue(pixel)});
+            if (high - low > saturation && high > 45 && low < 215) {
+                saturation = high - low;
+                accent = QColor(pixel);
+            }
+        }
+    }
+    if (count == 0)
+        return {};
+    if (accent.isValid()) { // readable against the theme's background
+        float hue, chroma, light;
+        accent.getHslF(&hue, &chroma, &light);
+        accent.setHslF(std::max(hue, 0.0f), chroma, lightTheme ? std::clamp(light, 0.3f, 0.45f) : std::clamp(light, 0.55f, 0.7f));
+    }
+    return {{"tint", QColor(int(red / count), int(green / count), int(blue / count)).name()},
+            {"accent", accent.isValid() ? accent.name() : QString()}};
+}
 
 void DaemonClient::saveProfile(const QVariantMap &changes) {
     send("PATCH", "/v1/profile", QJsonDocument(QJsonObject::fromVariantMap(changes)).toJson(QJsonDocument::Compact));

@@ -55,6 +55,22 @@ Column {
             font.pixelSize: 12
         }
     }
+    CheckBox {
+        id: dynamic
+        objectName: "dynamicTheme"
+        width: parent.width
+        text: "Take colours from the album art (console and web player)"
+        checked: root.client.profile.EnableDynamicBackdrop === true
+        onToggled: root.client.saveProfile({ EnableDynamicBackdrop: checked })
+        contentItem: Text {
+            leftPadding: dynamic.indicator.width + 6
+            verticalAlignment: Text.AlignVCenter
+            wrapMode: Text.WordWrap
+            text: dynamic.text
+            color: Theme.muted
+            font.pixelSize: 12
+        }
+    }
     Row {
         spacing: 6
         GButton { text: "Refresh themes"; onClicked: root.reload() }

@@ -643,6 +643,10 @@ private slots:
         QVERIFY(f.stations.add(&problem)); // saving stations must not blank the branding
         QCOMPARE(f.profile.editable().value("StationName").toString(), "GASP");
         QCOMPARE(f.profile.editable().value("HostName").toString(), "Gasp DJ");
+        // Dynamic theming is off until asked for, and the listener page is told either way.
+        QVERIFY(fetch(f.server.port(), "/api/branding").contains("\"enableDynamicBackdrop\":false"));
+        QVERIFY(f.profile.apply({{"EnableDynamicBackdrop", true}}, &problem));
+        QVERIFY(fetch(f.server.port(), "/api/branding").contains("\"enableDynamicBackdrop\":true"));
         QDir().mkpath(f.dir.filePath("themes"));
         QFile file(f.dir.filePath("themes/mine.json"));
         QVERIFY(file.open(QIODevice::WriteOnly));

@@ -1080,11 +1080,7 @@ document.addEventListener('DOMContentLoaded', function () {
             lastAlbumArtUrl = artUrl;
             applyDynamicAmbientBackdrop(artUrl);
         } else {
-            document.body.classList.remove('has-ambient-backdrop');
-            document.body.style.removeProperty('--ambient-c1');
-            document.body.style.removeProperty('--ambient-c2');
-            document.documentElement.style.removeProperty('--ambient-c1');
-            document.documentElement.style.removeProperty('--ambient-c2');
+            clearAmbient();
         }
 
         updateStationModalContent(branding);
@@ -1133,29 +1129,10 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         if (branding.accentColor) {
-            const hex = branding.accentColor.trim();
-            if (/^#([0-9a-fA-F]{3}){1,2}$/.test(hex)) {
-                let r, g, b;
-                if (hex.length === 4) {
-                    r = parseInt(hex[1] + hex[1], 16);
-                    g = parseInt(hex[2] + hex[2], 16);
-                    b = parseInt(hex[3] + hex[3], 16);
-                } else {
-                    r = parseInt(hex.substring(1, 3), 16);
-                    g = parseInt(hex.substring(3, 5), 16);
-                    b = parseInt(hex.substring(5, 7), 16);
-                }
-                const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-                const contrast = luminance > 0.6 ? '#0b0d14' : '#ffffff';
-
-                document.documentElement.style.setProperty('--accent-color', hex);
-                document.documentElement.style.setProperty('--accent-contrast', contrast);
-                document.documentElement.style.setProperty('--accent-glow', `0 0 20px rgba(${r}, ${g}, ${b}, 0.55)`);
-                document.documentElement.style.setProperty('--accent-glow-subtle', `0 2px 8px rgba(${r}, ${g}, ${b}, 0.35)`);
-                document.documentElement.style.setProperty('--on-air-red', hex);
-                document.documentElement.style.setProperty('--on-air-glow', `0 0 20px rgba(${r}, ${g}, ${b}, 0.55)`);
-            }
+            ownerAccent = branding.accentColor.trim();
         }
+        if (!branding.enableDynamicBackdrop) artAccent = '';
+        setAccent(artAccent || ownerAccent);
 
         // Top Station Banner
         if (stationBannerWrap && stationBannerImg) {
@@ -1389,6 +1366,8 @@ document.addEventListener('DOMContentLoaded', function () {
     let lastTrackKey = "";
     let lastTrackTitle = "";
     let lastAlbumArtSource = "";
+    let ownerAccent = "";
+    let artAccent = "";
 
     function updateTrackMetadata(title, artist, album, albumArtUrl, hasArt, duration, position, isPlaying) {
         const albumArt = document.getElementById('albumArt');
@@ -1445,9 +1424,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     lastAlbumArtSource = "";
                     lastAlbumArtUrl = "";
                     albumArt.style.backgroundImage = "linear-gradient(135deg, #1b3d68 0%, #059669 50%, #dc2626 100%)";
-                    if (currentBranding && currentBranding.enableDynamicBackdrop) {
-                        document.body.classList.remove('has-ambient-backdrop');
-                    }
+                    clearAmbient();
                 }
             }
             if (metaContainer) metaContainer.classList.remove('meta-loading');
@@ -2865,7 +2842,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     const avgB = Math.round(bTotal / count);
                     callback({
                         c1: `rgba(${avgR}, ${avgG}, ${avgB}, 0.52)`,
-                        c2: `rgba(${accent.r}, ${accent.g}, ${accent.b}, 0.44)`
+                        c2: `rgba(${accent.r}, ${accent.g}, ${accent.b}, 0.44)`,
+                        accent: maxSat > 40 ? readableAccent(accent) : ''
                     });
                 }
             } catch (e) {
@@ -2879,13 +2857,58 @@ document.addEventListener('DOMContentLoaded', function () {
         img.src = imgSrc + (imgSrc.includes('cb=') ? '' : `${sep}cb=${Date.now()}`);
     }
 
+    function setAccent(hex) {
+        if (!/^#([0-9a-fA-F]{3}){1,2}$/.test(hex)) return;
+        const full = hex.length === 4 ? '#' + hex[1] + hex[1] + hex[2] + hex[2] + hex[3] + hex[3] : hex;
+        const r = parseInt(full.substring(1, 3), 16);
+        const g = parseInt(full.substring(3, 5), 16);
+        const b = parseInt(full.substring(5, 7), 16);
+        const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        const style = document.documentElement.style;
+        style.setProperty('--accent-color', hex);
+        style.setProperty('--accent-contrast', luminance > 0.6 ? '#0b0d14' : '#ffffff');
+        style.setProperty('--accent-glow', `0 0 20px rgba(${r}, ${g}, ${b}, 0.55)`);
+        style.setProperty('--accent-glow-subtle', `0 2px 8px rgba(${r}, ${g}, ${b}, 0.35)`);
+        style.setProperty('--on-air-red', hex);
+        style.setProperty('--on-air-glow', `0 0 20px rgba(${r}, ${g}, ${b}, 0.55)`);
+    }
+
+    // The cover's most saturated colour, kept readable against the theme's background.
+    function readableAccent(color) {
+        const r = color.r / 255, g = color.g / 255, b = color.b / 255;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min;
+        if (delta === 0) return '';
+        let hue = max === r ? (g - b) / delta + (g < b ? 6 : 0) : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+        hue /= 6;
+        let light = (max + min) / 2;
+        const saturation = delta / (1 - Math.abs(2 * light - 1));
+        const background = getComputedStyle(document.documentElement).getPropertyValue('--bg-dark').trim();
+        const isLight = /^#[ef]/i.test(background);
+        light = isLight ? Math.min(0.45, Math.max(0.3, light)) : Math.min(0.7, Math.max(0.55, light));
+        const spread = saturation * Math.min(light, 1 - light);
+        const channel = n => {
+            const k = (n + hue * 12) % 12;
+            const value = light - spread * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+            return Math.round(value * 255).toString(16).padStart(2, '0');
+        };
+        return '#' + channel(0) + channel(8) + channel(4);
+    }
+
+    function clearAmbient() {
+        document.body.classList.remove('has-ambient-backdrop');
+        for (const name of ['--ambient-c1', '--ambient-c2']) {
+            document.body.style.removeProperty(name);
+            document.documentElement.style.removeProperty(name);
+        }
+        if (artAccent) {
+            artAccent = '';
+            setAccent(ownerAccent);
+        }
+    }
+
     function applyDynamicAmbientBackdrop(albumArtUrl) {
         if (!currentBranding || !currentBranding.enableDynamicBackdrop) {
-            document.body.classList.remove('has-ambient-backdrop');
-            document.body.style.removeProperty('--ambient-c1');
-            document.body.style.removeProperty('--ambient-c2');
-            document.documentElement.style.removeProperty('--ambient-c1');
-            document.documentElement.style.removeProperty('--ambient-c2');
+            clearAmbient();
             return;
         }
 
@@ -2908,6 +2931,8 @@ document.addEventListener('DOMContentLoaded', function () {
             document.documentElement.style.setProperty('--ambient-c1', colors.c1);
             document.documentElement.style.setProperty('--ambient-c2', colors.c2);
             document.body.classList.add('has-ambient-backdrop');
+            artAccent = colors.accent;
+            setAccent(artAccent || ownerAccent);
         });
     }
 

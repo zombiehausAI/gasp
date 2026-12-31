@@ -50,6 +50,8 @@ public:
     Q_INVOKABLE void useRemote(const QUrl &base, const QString &key, const QString &pin = {});
     Q_INVOKABLE void setLive(bool live);
     Q_INVOKABLE void saveProfile(const QVariantMap &changes);
+    // {tint, accent} of a cover given as a data URL; accent is empty for a colourless one.
+    Q_INVOKABLE static QVariantMap artColors(const QString &dataUrl, bool lightTheme);
     Q_INVOKABLE void saveLayout(const QVariantList &columns, const QStringList &collapsed);
 
     // Stations: id-based operations; the daemon answers with the new state.

@@ -15,12 +15,22 @@ ApplicationWindow {
     Binding {
         target: Theme
         property: "accent"
-        value: client.profile.AccentColor || "#ef4444"
+        value: coverColours.colours.accent || client.profile.AccentColor || "#ef4444"
     }
     Binding {
         target: Theme
         property: "palette"
         value: client.state.theme || ({})
+    }
+
+    Binding {
+        target: Theme
+        property: "art"
+        value: coverColours.colours
+    }
+    CoverColours {
+        id: coverColours
+        client: client
     }
 
     Header {

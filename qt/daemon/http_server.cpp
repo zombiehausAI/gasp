@@ -449,6 +449,7 @@ QJsonObject HttpServer::branding(const Station &station) const {
     return {{"type", "branding"}, {"stationName", stationName(station)}, {"pageTitle", pageTitle(station)},
             {"accentColor", setting("AccentColor", "#ef4444")}, {"theme", setting("WebTheme", "dark")},
             {"customThemeVariables", customVariables(theme(profile_.dataDir(), setting("WebTheme", "dark")))},
+            {"enableDynamicBackdrop", profile_.value("EnableDynamicBackdrop").toBool(false)},
             {"bannerUrl", "banner.jpg"}, {"logoUrl", ""}, {"enableSongRequests", station.enabled("EnableSongRequests")},
             {"streamUrl", "/" + station.mount()}, {"defaultVisualizerMode", "bars"}};
 }

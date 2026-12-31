@@ -206,6 +206,7 @@ QJsonObject Profile::editable() const {
     out.insert("Bitrate", number("Bitrate", 128));
     for (const char *key : {"EnableChat", "EnableSongRequests", "EnableSongHistory", "SyncConsoleThemeWithWeb"})
         out.insert(key, data_.value(QLatin1String(key)).toBool(true));
+    out.insert("EnableDynamicBackdrop", data_.value("EnableDynamicBackdrop").toBool(false));
     return out;
 }
 
@@ -214,7 +215,7 @@ bool Profile::apply(const QJsonObject &changes, QString *error) {
     for (auto it = changes.begin(); it != changes.end(); ++it) {
         bool valid = false;
         if (it.key() == "EnableChat" || it.key() == "EnableSongRequests" || it.key() == "EnableSongHistory"
-            || it.key() == "SyncConsoleThemeWithWeb") {
+            || it.key() == "SyncConsoleThemeWithWeb" || it.key() == "EnableDynamicBackdrop") {
             valid = it.value().isBool();
         } else if (it.key() == "Bitrate") {
             const int bitrate = it.value().toInt(-1);
