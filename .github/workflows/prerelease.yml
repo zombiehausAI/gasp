@@ -1,0 +1,83 @@
+name: Pre-release
+
+# Every push to the rewrite branch is tested, packaged and published as a pre-release, and only the
+# newest five are kept. The 1.x in-app updater ignores pre-releases.
+on:
+  push:
+    branches: [qt-rewrite]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.gitignore'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prerelease
+
+jobs:
+  build:
+    name: Build, Test & Package
+    runs-on: ubuntu-latest
+    # The oldest system releases support; the archive built here also runs on newer ones.
+    container: ubuntu:22.04
+    env:
+      GASP_BUILD: ${{ github.run_number }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install download tools
+        run: apt-get update -qq && apt-get install -y -qq curl shellcheck > /dev/null
+      - name: Lint scripts
+        run: shellcheck -S warning gasp.sh packaging/install.sh packaging/portable.sh build-installer.sh
+      - name: Reuse Qt and FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/gasp-portable/qt
+            ~/.cache/gasp-portable/aqt
+            ~/.cache/gasp-portable/ffmpeg-2
+          key: portable-${{ hashFiles('packaging/portable.sh') }}
+      - name: Build, test and package
+        run: bash gasp.sh package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prerelease
+          path: |
+            dist/gasp-v*.tar.gz
+            dist/gasp-v*.tar.gz.sha256
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: prerelease
+          path: dist
+      - name: Create the pre-release
+        run: |
+          archive="$(basename dist/gasp-v*-linux-x64.tar.gz)"
+          tag="${archive#gasp-}"
+          tag="${tag%-linux-x64.tar.gz}"
+          gh release create "${tag}" \
+            --target "${GITHUB_SHA}" \
+            --prerelease --latest=false \
+            --title "gasp ${tag}" \
+            --notes "Test build of the 2.0 rewrite, from ${GITHUB_SHA::7}. Not finished; 1.x is the release to use." \
+            "dist/${archive}" "dist/${archive}.sha256"
+      - name: Keep only the newest five pre-releases
+        run: |
+          gh release list --limit 200 --json tagName,isPrerelease \
+            --jq '[.[] | select(.isPrerelease and (.tagName | test("^v[0-9.]+-pre\\.[0-9]+$")))]
+                  | sort_by(.tagName | split("-pre.")[1] | tonumber) | reverse | .[5:] | .[].tagName' |
+          while read -r old; do
+            gh release delete "${old}" --yes --cleanup-tag
+          done

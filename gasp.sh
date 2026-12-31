@@ -89,6 +89,7 @@ USAGE
     fi
     cat <<USAGE
   update [--check]      install the newest release (--check only reports; exit 10 if there is one)
+  update --pre          include pre-releases (the default when one is installed)
   status                what is installed and running
   start|stop|restart    the background daemon; 'start' and 'restart' put your stations on air
   enable|disable        start the daemon at login (it goes on air then), or not
@@ -211,11 +212,14 @@ cmd_package() {
     need_source package
     local version name
     version="$(tr -d '[:space:]' < "${SCRIPT_DIR}/VERSION")"
+    # CI numbers its test builds: 2.0.0-pre.7 comes before 2.0.0.
+    version+="${GASP_BUILD:+-pre.${GASP_BUILD}}"
     name="gasp-v${version}-${PLATFORM}"
     WORK_DIR="$(mktemp -d)"
     mkdir "${WORK_DIR}/${name}"
     build_portable "${WORK_DIR}/${name}"
     add_files "${WORK_DIR}/${name}"
+    echo "${version}" > "${WORK_DIR}/${name}/VERSION"
     mkdir -p "${SCRIPT_DIR}/dist"
     tar -C "${WORK_DIR}" -czf "${SCRIPT_DIR}/dist/${name}.tar.gz" "${name}"
     (cd "${SCRIPT_DIR}/dist" && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
@@ -296,9 +300,13 @@ installed_version() {
     [[ -f "${OPT_DIR}/VERSION" ]] && tr -d '[:space:]' < "${OPT_DIR}/VERSION" || true
 }
 
+# Versions on stdin, oldest first. A pre-release (2.0.0-pre.3) comes before its release (2.0.0),
+# which sort -V only understands when written with a tilde.
+version_sort() { sed 's/-pre\./~pre./' | sort -V | sed 's/~pre\./-pre./'; }
+
 # true when $1 is strictly newer than $2
 version_gt() {
-    [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" == "$1" ]]
+    [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | version_sort | tail -n1)" == "$1" ]]
 }
 
 download() { # url dest
@@ -323,10 +331,17 @@ latest_tag() {
         | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | sed -n 1p || true
 }
 
+# The newest release or pre-release.
+newest_tag() {
+    fetch_text "https://api.github.com/repos/${REPO}/releases?per_page=30" 2>/dev/null \
+        | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"v[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?"' \
+        | sed -E 's/.*"(v[^"]+)"$/\1/' | version_sort | tail -n1 || true
+}
+
 # Downloads, verifies and extracts release $1 (a tag like v2.0.0) into WORK_DIR/payload.
 fetch_release() {
     local tag="$1"
-    [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Not a release version: ${tag}"
+    [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?$ ]] || die "Not a release version: ${tag}"
     have tar || die "tar is required."
     have sha256sum || die "sha256sum is required."
     WORK_DIR="$(mktemp -d)"
@@ -448,10 +463,11 @@ cmd_install() {
 }
 
 cmd_update() {
-    local check_only=0
+    local check_only=0 pre=0
     while (( $# )); do
         case "$1" in
             --check) check_only=1; shift ;;
+            --pre) pre=1; shift ;;
             *) die "Unknown option: $1" ;;
         esac
     done
@@ -459,7 +475,9 @@ cmd_update() {
     local current latest
     current="$(installed_version)"
     [[ -n "${current}" ]] || die "gasp is not installed; use 'install' first."
-    latest="$(latest_tag)"
+    # Someone running a pre-release follows the pre-releases.
+    [[ "${current}" == *-pre.* ]] && pre=1
+    if (( pre )); then latest="$(newest_tag)"; else latest="$(latest_tag)"; fi
     [[ -n "${latest}" ]] || die "Could not reach GitHub to check for releases."
     if ! version_gt "${latest#v}" "${current}"; then
         ok "gasp v${current} is up to date."
@@ -553,7 +571,7 @@ cmd_status() {
             echo "daemon:     $(systemctl --user is-active "${SERVICE}" 2>/dev/null || true)," \
                  "at login: $(systemctl --user is-enabled "${SERVICE}" 2>/dev/null || true)"
         fi
-        latest="$(latest_tag || true)"
+        if [[ "${version}" == *-pre.* ]]; then latest="$(newest_tag)"; else latest="$(latest_tag)"; fi
         if [[ -z "${latest}" ]]; then
             echo "latest:     unknown (offline or no releases)"
         elif version_gt "${latest#v}" "${version}"; then
