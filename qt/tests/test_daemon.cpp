@@ -362,12 +362,52 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(makeTone(dir.filePath("A - one.wav"), 2));
         Player player;
-        player.monitorCommand = {"sh", "-c", "cat > '" + dir.filePath("heard.raw") + "'"};
-        player.setMonitoring(true);
+        player.monitor().command = {"sh", "-c", "cat > '" + dir.filePath("heard.raw") + "'"};
+        player.monitor().setOpen(true);
         player.enqueue({readTags(dir.filePath("A - one.wav"))});
         QTRY_VERIFY(QFileInfo(dir.filePath("heard.raw")).size() > 20000);
-        player.setMonitoring(false);
-        QVERIFY(!player.monitoring());
+        player.monitor().setOpen(false);
+        QVERIFY(!player.monitor().isOpen());
+    }
+
+    void microphoneIsOnlyOpenedWhenLiveAndOnlyFeedsTheSelectedStation() {
+        Fixture f;
+        QString error;
+        Microphone &mic = f.stations.microphone();
+        const Capture microphone{Capture::Source, {}};
+        // A player station with nothing playing: anything heard is the microphone.
+        QVERIFY(f.stations.update(f.station.id(), {{"SourceType", 1}}, &error));
+        QVERIFY2(f.station.start(&error), qPrintable(error));
+        QVERIFY(!mic.live() && !f.opened.contains(microphone));
+        QTest::qWait(350);
+        QCOMPARE(f.station.levelLeft(), 0.0);
+
+        mic.tap(); // latch on
+        QVERIFY(mic.live());
+        QCOMPARE(f.opened.last(), microphone);
+        QTRY_VERIFY(f.station.levelLeft() > 0.1);
+        mic.tap();
+        QVERIFY(!mic.live());
+        QTRY_COMPARE(f.station.levelLeft(), 0.0);
+
+        mic.down(); // held talk expires if the client vanishes
+        QVERIFY(mic.live());
+        QTRY_VERIFY_WITH_TIMEOUT(!mic.live(), 4000);
+
+        QVERIFY(mic.configure({{"mode", "PushToMute"}}, &error));
+        QVERIFY(mic.live());
+        mic.down();
+        QVERIFY(!mic.live());
+        mic.up();
+        QVERIFY(mic.live());
+        QVERIFY(!mic.configure({{"gain", 40}}, &error));
+        // Saved push-to-mute does not come back live after a restart.
+        AudioTargets targets;
+        Microphone restarted(f.profile, targets, [](const Capture &) { return std::make_unique<ToneSource>(); });
+        QVERIFY(!restarted.live());
+
+        QVERIFY(f.stations.add(&error)); // selects the new station
+        QTRY_COMPARE(f.station.levelLeft(), 0.0);
     }
 
     void onlyOneEngine() {

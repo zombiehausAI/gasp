@@ -102,6 +102,29 @@ void ControlServer::handle(QIODevice *socket, const http::Request &request, bool
     } else if (path == "/v1/broadcast/stop" && post) {
         stations_.active()->stop();
         ok(state());
+    } else if (path == "/v1/mic" && get) {
+        ok(stations_.microphone().status());
+    } else if (path == "/v1/mic" && post) {
+        // {action: down|up|tap} or settings.
+        Microphone &mic = stations_.microphone();
+        QJsonObject body = QJsonDocument::fromJson(request.body).object();
+        const QString action = body.take("action").toString();
+        QString reason;
+        if (!body.isEmpty() && !mic.configure(body, &reason)) {
+            error(400, reason);
+            return;
+        }
+        if (action == "down")
+            mic.down();
+        else if (action == "up")
+            mic.up();
+        else if (action == "tap")
+            mic.tap();
+        else if (!action.isEmpty()) {
+            error(400, "unknown microphone action");
+            return;
+        }
+        ok(mic.status());
     } else if (path == "/v1/audio/targets" && get) {
         ok(targets_.current());
     } else if (path == "/v1/stations" && post) {
@@ -229,7 +252,7 @@ void ControlServer::station(QIODevice *socket, const http::Request &request) {
         if (body.contains("repeat"))
             player.repeat = std::clamp(body.value("repeat").toInt(), 0, 2);
         if (body.contains("monitor"))
-            player.setMonitoring(body.value("monitor").toBool());
+            player.monitor().setOpen(body.value("monitor").toBool());
         if (body.contains("crossfade"))
             player.crossfade = std::clamp(body.value("crossfade").toDouble(), 0.0, 10.0);
         if (verb == "play")
@@ -392,7 +415,7 @@ QJsonObject ControlServer::playerState() const {
             {"shuffle", player.shuffle},
             {"repeat", player.repeat},
             {"crossfade", player.crossfade},
-            {"monitor", player.monitoring()}};
+            {"monitor", player.monitor().isOpen()}};
 }
 
 void ControlServer::events(QIODevice *socket) {
@@ -403,6 +426,9 @@ void ControlServer::events(QIODevice *socket) {
     };
     send("state", state());
     send("targets", targets_.current());
+    send("mic", stations_.microphone().status());
+    connect(&stations_.microphone(), &Microphone::changed, socket,
+            [this, send] { send("mic", stations_.microphone().status()); });
     send("library", library_.status());
     send("playlists", playlistNames());
     connect(&playlists_, &Playlists::changed, socket, [this, send] { send("playlists", playlistNames()); });
@@ -424,7 +450,7 @@ void ControlServer::events(QIODevice *socket) {
     connect(meters, &QTimer::timeout, socket, [this, send] {
         Station *active = stations_.active();
         send("levels", {{"left", active->levelLeft()}, {"right", active->levelRight()},
-                        {"listeners", active->hub().listeners()}});
+                        {"listeners", active->hub().listeners()}, {"mic", stations_.microphone().level()}});
     });
     meters->start(50);
 }

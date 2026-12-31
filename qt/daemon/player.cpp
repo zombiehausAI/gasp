@@ -89,36 +89,10 @@ Player::Player(QObject *parent) : QObject(parent) {
     timer_.setTimerType(Qt::PreciseTimer);
     timer_.setInterval(20);
     connect(&timer_, &QTimer::timeout, this, &Player::tick);
+    connect(&monitor_, &Output::changed, this, &Player::changed);
 }
 
-Player::~Player() { setMonitoring(false); }
-
-void Player::setMonitoring(bool on) {
-    if (on == monitoring())
-        return;
-    if (on) {
-        monitor_ = std::make_unique<QProcess>();
-        monitor_->setStandardOutputFile(QProcess::nullDevice());
-        monitor_->setStandardErrorFile(QProcess::nullDevice());
-        connect(monitor_.get(), &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart)
-                qWarning().noquote() << "player: cannot run" << monitorCommand.value(0);
-        });
-        // If the output goes away, show the monitor as off.
-        connect(monitor_.get(), &QProcess::finished, this, [this] {
-            monitor_.release()->deleteLater();
-            emit changed();
-        });
-        monitor_->start(monitorCommand.value(0), monitorCommand.mid(1));
-    } else {
-        monitor_->disconnect(this);
-        monitor_->closeWriteChannel();
-        monitor_->kill();
-        monitor_->waitForFinished(500);
-        monitor_.reset();
-    }
-    emit changed();
-}
+Player::~Player() = default;
 
 void Player::replace(QList<Track> tracks) {
     stop();
@@ -376,9 +350,7 @@ void Player::tick() {
     if (!out.isEmpty()) {
         sent_ += out.size();
         emit pcm(out);
-        // A stuck output drops audio rather than growing without limit.
-        if (monitor_ && monitor_->bytesToWrite() < kBytesPerSecond / 2)
-            monitor_->write(out);
+        monitor_.write(out);
     } else if (!fading_ && decoder_->atEnd()) {
         advance();
     }

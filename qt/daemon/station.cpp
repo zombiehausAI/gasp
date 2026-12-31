@@ -4,6 +4,7 @@
 #include <QJsonArray>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace gasp {
@@ -82,6 +83,9 @@ bool Station::start(QString *error) {
         return false;
     hub_.setLive(true);
     sinceAudio_.start();
+    filled_ = 0;
+    duck_ = 1;
+    mic_.clear();
     silence_.start();
     openSource();
     emit changed();
@@ -168,6 +172,50 @@ void Station::configure(const QJsonObject &config) {
 
 void Station::take(const QByteArray &pcm) {
     sinceAudio_.restart();
+    filled_ = 0;
+    deliver(pcm);
+}
+
+void Station::setOnMic(bool on) {
+    onMic_ = on;
+    if (!on)
+        mic_.clear();
+}
+
+void Station::addMic(const QByteArray &frames) {
+    if (!live() || !onMic_)
+        return;
+    mic_ += frames;
+    // At most 120 ms waiting, so drift between the two clocks never builds into delay.
+    const qsizetype excess = mic_.size() - kBytesPerSecond * 12 / 100;
+    if (excess > 0)
+        mic_.remove(0, (excess + kFrameBytes - 1) / kFrameBytes * kFrameBytes);
+}
+
+void Station::deliver(QByteArray pcm) {
+    const double volume = std::clamp(config_.value("AppStreamVolume").toInt(100), 0, 150) / 100.0;
+    // Left bit-exact unless there is something to change.
+    if (onMic_ || duck_ < 0.999 || volume != 1 || !mic_.isEmpty()) {
+        static const double attack = std::exp(-1.0 / (0.150 * kSampleRate));
+        static const double release = std::exp(-1.0 / (0.350 * kSampleRate));
+        const double target = onMic_ ? std::pow(10.0, -14.0 / 20) : 1.0;
+        auto *samples = reinterpret_cast<qint16 *>(pcm.data());
+        const auto *voice = reinterpret_cast<const qint16 *>(mic_.constData());
+        const qsizetype count = pcm.size() / 2, voiced = std::min(count, mic_.size() / 2);
+        for (qsizetype i = 0; i < count; ++i) {
+            if (i % 2 == 0) {
+                const double k = duck_ > target ? attack : release;
+                duck_ = k * duck_ + (1 - k) * target;
+            }
+            double value = samples[i] * duck_ * volume + (i < voiced ? voice[i] : 0);
+            // Soft knee near full scale instead of hard clipping.
+            const double over = std::abs(value) - 29000;
+            if (over > 0)
+                value = std::copysign(29000 + 3767 * std::tanh(over / 3767), value);
+            samples[i] = qint16(value);
+        }
+        mic_.remove(0, voiced * 2);
+    }
     encoder_.write(pcm);
     const auto *samples = reinterpret_cast<const qint16 *>(pcm.constData());
     int left = 0, right = 0;
@@ -179,13 +227,22 @@ void Station::take(const QByteArray &pcm) {
     right_ = right / 32768.0;
 }
 
-// Keeps the stream flowing when the source delivers nothing, so listeners stay connected.
+// Keeps the stream flowing when the source delivers nothing, so listeners stay connected and
+// the microphone is still heard.
 void Station::fillSilence() {
-    const qint64 quiet = sinceAudio_.elapsed();
-    if (quiet < 200)
+    const qint64 quiet = sinceAudio_.elapsed() - (onMic_ ? 60 : 200);
+    if (quiet < 0)
         return;
-    left_ = right_ = 0;
-    encoder_.write(QByteArray(kSampleRate / 50 * kFrameBytes, '\0'));
+    // By the clock, so that late timer ticks do not starve the stream.
+    qint64 due = (quiet * kBytesPerSecond / 1000 - filled_) / kFrameBytes * kFrameBytes;
+    if (due > kBytesPerSecond / 5) {
+        filled_ += due - kBytesPerSecond / 50;
+        due = kBytesPerSecond / 50;
+    }
+    if (due <= 0)
+        return;
+    filled_ += due;
+    deliver(QByteArray(due, '\0'));
 }
 
 void Station::setProblem(const QString &problem) {

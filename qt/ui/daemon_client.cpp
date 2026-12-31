@@ -179,7 +179,11 @@ void DaemonClient::take(const QString &kind, const QByteArray &json) {
         left_ = object.value("left").toDouble();
         right_ = object.value("right").toDouble();
         listeners_ = object.value("listeners").toInt();
+        micLevel_ = object.value("mic").toDouble();
         emit levelsChanged();
+    } else if (kind == "mic") {
+        mic_ = object.toVariantMap();
+        emit micChanged();
     } else if (kind == "state") {
         state_ = object.toVariantMap();
         listeners_ = object.value("listeners").toInt();
@@ -216,7 +220,7 @@ void DaemonClient::setConnected(bool connected) {
         return;
     connected_ = connected;
     if (!connected) {
-        left_ = right_ = 0;
+        left_ = right_ = micLevel_ = 0;
         emit levelsChanged();
     }
     emit connectedChanged();

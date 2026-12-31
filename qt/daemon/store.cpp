@@ -116,6 +116,13 @@ bool Profile::apply(const QJsonObject &changes, QString *error) {
     return commit(next, error);
 }
 
+bool Profile::store(const QJsonObject &changes, QString *error) {
+    QJsonObject next = data_;
+    for (auto it = changes.begin(); it != changes.end(); ++it)
+        next.insert(it.key(), it.value());
+    return commit(next, error);
+}
+
 bool Profile::commit(const QJsonObject &changed, QString *error) {
     QJsonObject next = changed;
     if (!next.contains("ProfileName"))

@@ -1,5 +1,6 @@
 #pragma once
 #include "audio_targets.h"
+#include "microphone.h"
 #include "station.h"
 #include "store.h"
 
@@ -15,6 +16,7 @@ public:
     static constexpr int kMaxStations = 16;
     StationManager(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent = nullptr);
 
+    Microphone &microphone() { return microphone_; }
     const QList<Station *> &all() const { return stations_; }
     Station *primary() const;
     Station *active() const;
@@ -35,11 +37,13 @@ signals:
     void added(gasp::Station *station);
 private:
     Station *create(const QJsonObject &config);
+    void routeMicrophone(); // to the selected station only
     bool save(const QList<QJsonObject> &configs, const QString &activeId, QString *error);
     QList<QJsonObject> configs() const;
     Profile &profile_;
     AudioTargets &targets_;
     SourceFactory factory_;
+    Microphone microphone_;
     QList<Station *> stations_;
     QString activeId_;
 };

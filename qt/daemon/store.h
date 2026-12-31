@@ -21,6 +21,9 @@ public:
     // Settings a client may change. Returns false, with nothing applied, if any entry is invalid.
     QJsonObject editable() const;
     bool apply(const QJsonObject &changes, QString *error);
+    QJsonValue value(const QString &key) const { return data_.value(key); }
+    // Saves settings the caller has validated itself.
+    bool store(const QJsonObject &changes, QString *error);
     QJsonArray stations() const; // as 1.x "Stations"; empty if there is none yet
     QString activeStationId() const { return data_.value("ActiveStationId").toString(); }
     // Saves the station list together with any top-level settings that mirror the primary station.

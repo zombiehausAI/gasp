@@ -1,11 +1,10 @@
 #pragma once
 #include "audio_source.h"
+#include "output.h"
 #include "track.h"
 
 #include <QElapsedTimer>
 #include <QList>
-#include <QProcess>
-#include <QStringList>
 
 #include <memory>
 
@@ -45,12 +44,8 @@ public:
     void seek(qint64 ms);
     void replace(QList<Track> tracks); // stops; nothing plays until asked
 
-    // Also play on this machine's default output, on air or not.
-    bool monitoring() const { return monitor_ != nullptr; }
-    void setMonitoring(bool on);
-    QStringList monitorCommand{"pacat", "--raw", "--format=s16le", "--rate=44100", "--channels=2",
-                               "--latency-msec=100", "--client-name=gasp-local-monitor"};
-
+    Output &monitor() { return monitor_; } // hear it on this machine, on air or not
+    const Output &monitor() const { return monitor_; }
     bool shuffle = false;
     int repeat = 0; // 0 off, 1 all, 2 one
     double crossfade = 3.5; // seconds; 0 is off
@@ -73,7 +68,7 @@ private:
     State state_ = Stopped;
     QString currentId_, fadingId_;
     std::unique_ptr<Decoder> decoder_, fading_;
-    std::unique_ptr<QProcess> monitor_;
+    Output monitor_{QStringLiteral("gasp-local-monitor")};
     qint64 faded_ = 0; // bytes mixed into the running crossfade
     qint64 fadeBytes_ = 0;
     int failures_ = 0;

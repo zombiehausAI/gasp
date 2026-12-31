@@ -5,9 +5,9 @@ Row {
     property double level: 0
     property string label
     spacing: 8
-    Text { text: bar.label; width: 10; color: Theme.muted; font.pixelSize: 11 }
+    Text { text: bar.label; width: 22; color: Theme.muted; font.pixelSize: 11 }
     Rectangle {
-        width: bar.width - 90
+        width: bar.width - 102
         height: 10
         radius: 5
         anchors.verticalCenter: parent.verticalCenter

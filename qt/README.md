@@ -21,7 +21,8 @@ beside 1.x, which holds the lock on `~/.gasp`.
 Listener server (stream, web player, read-only status routes, live events), up to 16 stations with
 their own mounts, PipeWire capture of the system mix, one application or a device, MP3 and AAC
 encoding with restart on stall, a music library (folders, tags, indexed search) shared with 1.x, a built-in
-player per station with queue, crossfade, shuffle and repeat, saved playlists (the same files as 1.x), local monitoring (needs `pacat`), single-instance lock, the profile's basic settings, a control API
+player per station with queue, crossfade, shuffle and repeat, saved playlists (the same files as 1.x), local monitoring (needs `pacat`), the microphone (push to talk or mute, ducking, gain, low cut, hear
+myself) mixed into the selected station, per-station volume, single-instance lock, the profile's basic settings, a control API
 (`docs/control-api.md`) with API keys, and a first console window: on-air button, station bar and
 station settings, player and library cards, cards that can be dragged, collapsed, added and removed, meters, branding and
 bitrate. Other cards are placeholders.
@@ -29,7 +30,7 @@ bitrate. Other cards are placeholders.
 ## Not done
 
 Full profiles, TLS for remote control, Icecast ingest, Opus and FLAC, importing a playlist from elsewhere, fade in/out, audition, tag editing, cover art,
-other applications' metadata, chat, reactions, history, requests, mixer, effects, plugins, most console
+other applications' metadata, chat, reactions, history, requests, EQ and processing, effects, plugins, most console
 screens. See `docs/qt-rewrite-contract.md` and `docs/ui-inventory/`.
 
 Application capture follows one audio stream; an application with several (such as a browser) is

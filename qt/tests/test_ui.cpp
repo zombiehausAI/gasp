@@ -155,6 +155,28 @@ private slots:
         QTRY_COMPARE(find(window->contentItem(), "queue")->property("count").toInt(), 3);
         QCOMPARE(station.player().state(), Player::Stopped); // loading does not start it
 
+        // The talk button: a tap latches the microphone, a second tap releases it.
+        QQuickItem *talk = find(window->contentItem(), "talk");
+        QVERIFY(talk);
+        board->setProperty("contentY", 0);
+        QTest::qWait(300);
+        QTest::mouseClick(window, Qt::LeftButton, {}, centre(talk));
+        QTRY_VERIFY(stations.microphone().live());
+        QTRY_VERIFY(client->mic().value("live").toBool());
+        if (!shot.isEmpty()) {
+            window->resize(1400, 1500);
+            QTest::qWait(900);
+            window->grabWindow().save(shot + ".mic.png");
+        }
+        QTest::mouseClick(window, Qt::LeftButton, {}, centre(talk));
+        QTRY_VERIFY(!stations.microphone().live());
+        // Holding is momentary.
+        QTest::mousePress(window, Qt::LeftButton, {}, centre(talk));
+        QTRY_VERIFY(stations.microphone().live());
+        QTest::qWait(500);
+        QTest::mouseRelease(window, Qt::LeftButton, {}, centre(talk));
+        QTRY_VERIFY(!stations.microphone().live());
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 };

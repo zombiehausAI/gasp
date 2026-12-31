@@ -24,7 +24,7 @@ QJsonObject AudioTargets::parse(const QByteArray &pwDump) {
         };
         if (kind == "Audio/Sink")
             sinks.append(QJsonObject{{"id", node}, {"name", first({"node.description", "node.nick"})}});
-        else if (kind == "Audio/Source")
+        else if (kind.startsWith("Audio/Source")) // includes virtual sources, e.g. noise suppression
             sources.append(QJsonObject{{"id", node}, {"name", first({"node.description", "node.nick"})}});
         else if (kind == "Stream/Output/Audio")
             apps.append(QJsonObject{{"id", first({"application.name", "application.process.binary"})},

@@ -27,6 +27,8 @@ add_library(gaspcore STATIC
     daemon/station.cpp
     daemon/library.cpp
     daemon/player.cpp
+    daemon/output.cpp
+    daemon/microphone.cpp
     daemon/playlists.cpp
     daemon/track.cpp)
 target_include_directories(gaspcore PUBLIC daemon)
@@ -65,7 +67,7 @@ if(Qt6Quick_FOUND)
                   ui/qml/VuCard.qml ui/qml/VuDial.qml ui/qml/StreamBar.qml ui/qml/SettingsCard.qml
                   ui/qml/GButton.qml ui/qml/GField.qml
                   ui/qml/GCombo.qml ui/qml/StationBar.qml ui/qml/StationCard.qml ui/qml/PlayerCard.qml
-                  ui/qml/LibraryCard.qml ui/qml/PagedList.qml ui/qml/FolderPicker.qml)
+                  ui/qml/LibraryCard.qml ui/qml/PagedList.qml ui/qml/FolderPicker.qml ui/qml/MixerCard.qml)
     target_include_directories(gaspui PUBLIC ui)
     target_link_libraries(gaspui PUBLIC Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 

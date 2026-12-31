@@ -33,6 +33,8 @@ bool validSetting(const QString &key, const QJsonValue &value) {
         return value == "Mp3" || value == "Aac";
     if (key == "Bitrate")
         return value.toInt(-1) >= 32 && value.toInt(-1) <= 320;
+    if (key == "AppStreamVolume")
+        return value.toInt(-1) >= 0 && value.toInt(-1) <= 150;
     if (key == "ShowOnMainPage")
         return value.isBool();
     if (key == "StationName" || key == "PageTitle" || key == "HostName" || key == "GenreTag")
@@ -40,12 +42,13 @@ bool validSetting(const QString &key, const QJsonValue &value) {
     return false;
 }
 
-const char *const kMirrored[] = {"StationName", "PageTitle", "HostName", "GenreTag", "AudioFormat", "Bitrate"};
+const char *const kMirrored[] = {"StationName", "PageTitle", "HostName", "GenreTag", "AudioFormat", "Bitrate", "AppStreamVolume"};
 
 } // namespace
 
 StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFactory factory, QObject *parent)
-    : QObject(parent), profile_(profile), targets_(targets), factory_(std::move(factory)) {
+    : QObject(parent), profile_(profile), targets_(targets), factory_(std::move(factory)),
+      microphone_(profile, targets, factory_) {
     QList<QJsonObject> saved;
     for (const auto &value : profile_.stations())
         saved.append(value.toObject());
@@ -76,8 +79,8 @@ StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFa
             // The primary station follows the profile's top-level settings.
             for (const char *key : kMirrored) {
                 const QString name = QLatin1String(key);
-                if (name == "Bitrate")
-                    config.insert(name, profile_.number(name, 128));
+                if (name == "Bitrate" || name == "AppStreamVolume")
+                    config.insert(name, profile_.number(name, name == "Bitrate" ? 128 : 100));
                 else
                     config.insert(name, profile_.text(name, config.value(name).toString(name == "AudioFormat" ? "Mp3" : "")));
             }
@@ -89,6 +92,16 @@ StationManager::StationManager(Profile &profile, AudioTargets &targets, SourceFa
         for (Station *station : std::as_const(stations_))
             station->retune(targets_.current());
     });
+    connect(&microphone_, &Microphone::pcm, this, [this](const QByteArray &frames) { active()->addMic(frames); });
+    connect(&microphone_, &Microphone::changed, this, &StationManager::routeMicrophone);
+    connect(this, &StationManager::changed, this, &StationManager::routeMicrophone);
+    microphone_.monitor().setOpen(profile_.value("MicMonitoring").toBool());
+}
+
+void StationManager::routeMicrophone() {
+    const Station *selected = active();
+    for (Station *station : std::as_const(stations_))
+        station->setOnMic(station == selected && microphone_.live());
 }
 
 Station *StationManager::create(const QJsonObject &config) {
@@ -269,7 +282,8 @@ QJsonObject StationManager::describe(const Station &station) const {
             {"TargetProcessName", station.text("TargetProcessName")},
             {"CaptureDeviceId", station.text("CaptureDeviceId")},
             {"AudioFormat", station.format()},
-            {"Bitrate", station.bitrate()}};
+            {"Bitrate", station.bitrate()},
+            {"AppStreamVolume", station.config().value("AppStreamVolume").toInt(100)}};
 }
 
 } // namespace gasp

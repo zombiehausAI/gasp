@@ -1,29 +1,19 @@
 #pragma once
 #include "audio_source.h"
 #include "broadcast_hub.h"
+#include "capture.h"
 #include "encoder.h"
 #include "player.h"
 
 #include <QElapsedTimer>
 #include <QJsonObject>
 
-#include <functional>
 #include <memory>
 
 namespace gasp {
 
 // Values of "SourceType" in a saved station, as 1.x numbers them.
 enum class SourceType { App = 0, Player = 1, Device = 2, SystemMix = 3, Ingest = 4 };
-
-// What to capture right now. Idle means the chosen app or device is not there: send silence.
-struct Capture {
-    enum Kind { Idle, DefaultOutput, Sink, Source, App };
-    Kind kind = Idle;
-    QString target;
-    bool operator==(const Capture &) const = default;
-};
-
-using SourceFactory = std::function<std::unique_ptr<AudioSource>(const Capture &)>;
 
 Capture resolveCapture(SourceType type, const QString &app, const QString &device, const QJsonObject &targets);
 
@@ -54,6 +44,9 @@ public:
     // Applies new settings, restarting the encoder or the capture only if they are affected.
     void configure(const QJsonObject &config);
     void retune(const QJsonObject &targets); // the available apps and devices changed
+    // While on mic the programme is ducked and the microphone's audio is mixed over it.
+    void setOnMic(bool on);
+    void addMic(const QByteArray &frames);
     const Capture &capture() const { return capture_; }
     QString problem() const { return problem_; }
     // Peak level 0..1 of the latest captured audio; zero when off air.
@@ -66,6 +59,7 @@ private:
     void openSource();
     void closeSource();
     void take(const QByteArray &pcm);
+    void deliver(QByteArray pcm); // mixes, meters and encodes
     void fillSilence();
     void setProblem(const QString &problem);
     QJsonObject config_;
@@ -79,6 +73,10 @@ private:
     QTimer silence_;
     QElapsedTimer sinceAudio_;
     QString problem_;
+    QByteArray mic_;
+    bool onMic_ = false;
+    double duck_ = 1;
+    qint64 filled_ = 0; // bytes of silence sent since the source went quiet
     double left_ = 0;
     double right_ = 0;
 };
