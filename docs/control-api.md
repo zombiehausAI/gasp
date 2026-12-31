@@ -74,7 +74,7 @@ built-in player, `nowTitle`, `nowArtist` and `nowPlaying` come from MPRIS.
 ## Listener port
 
 GET routes of 1.x for the player, plus `POST /api/chat`, `/api/requests`, `/api/reactions` and `/api/poll/vote`
-(`/api/{station}/…` or `?station=`), and `GET /api/albumart` for the built-in player's current cover. Posts need `Content-Type: application/json`, at most 4 KiB.
+(`/api/{station}/…` or `?station=`), and `GET /api/albumart` for the current cover: the built-in player's, or the `mpris:artUrl` of the application being captured, which gaspd fetches and serves itself. Posts need `Content-Type: application/json`, at most 4 KiB.
 Over the limit is 429. There are no clear or moderation routes here.
 
 A station whose source is Icecast ingest (`SourceType` 4) also takes `SOURCE /{mount}` and `PUT /{mount}` from one DJ at a time (MP3, AAC, Ogg or FLAC, not chunked), and `GET /admin/metadata?mode=updinfo&mount=/{mount}&song=Artist+-+Title`. Both need the station's `IngestPassword` (HTTP Basic, `ice-password` or `pass`); ten wrong ones in a minute block an address for the rest of it.

@@ -2,7 +2,10 @@
 #include "station_manager.h"
 
 #include <QDBusConnection>
+#include <QCache>
 #include <QHash>
+#include <QNetworkAccessManager>
+#include <QSet>
 #include <QTimer>
 
 namespace gasp {
@@ -16,6 +19,7 @@ public:
     struct Player {
         QString bus, status, title, artist, album;
         qint64 durationMs = 0, positionMs = 0;
+        QString artUrl = {};
     };
     Mpris(StationManager &stations, QDBusConnection bus, QObject *parent = nullptr);
     void start() { timer_.start(); }
@@ -28,12 +32,17 @@ public:
 private:
     void apply(const QList<Player> &players);
     bool wanted(const Station &station) const;
+    // The picture at a player's mpris:artUrl, or nothing while it is still being downloaded.
+    Art art(const QString &url);
     StationManager &stations_;
     QDBusConnection bus_;
     QTimer timer_;
     QHash<QString, QString> chosen_; // station id -> player bus name
     QHash<QString, int> missed_;     // station id -> polls without a player
     int generation_ = 0;
+    QNetworkAccessManager network_;
+    QCache<QString, Art> art_{32 * 1024 * 1024};
+    QSet<QString> fetching_;
 };
 
 } // namespace gasp

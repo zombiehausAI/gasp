@@ -105,16 +105,27 @@ std::optional<Station::OnAir> Station::sourceTrack() const {
     return out;
 }
 
-void Station::setOutside(const std::optional<Track> &track, qint64 positionMs, bool playing) {
+Art Station::art() const {
+    const auto now = onAir();
+    if (!now)
+        return {};
+    if (!now->track.path.isEmpty())
+        return coverArt(now->track.path);
+    return guestTitle_ || sourceType() == SourceType::Player ? Art() : outsideArt_;
+}
+
+void Station::setOutside(const std::optional<Track> &track, qint64 positionMs, bool playing, const Art &art) {
     const bool same = track.has_value() == outside_.has_value()
                       && (!track || (track->title == outside_->track.title && track->artist == outside_->track.artist
-                                     && track->album == outside_->track.album && playing == outside_->playing));
+                                     && track->album == outside_->track.album && playing == outside_->playing))
+                      && art.data == outsideArt_.data;
     if (track) {
         outside_ = OnAir{*track, positionMs, playing};
         outsideAt_.start();
     } else {
         outside_.reset();
     }
+    outsideArt_ = art;
     if (!same)
         emit outsideChanged();
 }

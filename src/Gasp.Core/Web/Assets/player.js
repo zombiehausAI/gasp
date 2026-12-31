@@ -1388,6 +1388,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     let lastTrackKey = "";
     let lastTrackTitle = "";
+    let lastAlbumArtSource = "";
 
     function updateTrackMetadata(title, artist, album, albumArtUrl, hasArt, duration, position, isPlaying) {
         const albumArt = document.getElementById('albumArt');
@@ -1427,9 +1428,10 @@ document.addEventListener('DOMContentLoaded', function () {
             if (albumArt) {
                 albumArt.classList.remove('loading');
                 if (hasArt && albumArtUrl) {
-                    const cacheBuster = '?t=' + Date.now();
+                    const cacheBuster = (albumArtUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
                     const fullArtUrl = albumArtUrl.startsWith('/') ? (albumArtUrl + cacheBuster) : albumArtUrl;
-                    const isNewTrack = trackChanged || !albumArt.style.backgroundImage || albumArt.style.backgroundImage.includes('linear-gradient');
+                    const isNewTrack = trackChanged || albumArtUrl !== lastAlbumArtSource || !albumArt.style.backgroundImage || albumArt.style.backgroundImage.includes('linear-gradient');
+                    lastAlbumArtSource = albumArtUrl;
                     if (isNewTrack) {
                         albumArt.style.backgroundImage = "url('" + fullArtUrl + "')";
                         albumArt.style.backgroundSize = "cover";
@@ -1439,7 +1441,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     if (currentBranding && currentBranding.enableDynamicBackdrop) {
                         applyDynamicAmbientBackdrop(lastAlbumArtUrl || fullArtUrl);
                     }
-                } else if (!hasArt && !albumArt.style.backgroundImage) {
+                } else if (!hasArt && (trackChanged || !albumArt.style.backgroundImage)) {
+                    lastAlbumArtSource = "";
+                    lastAlbumArtUrl = "";
                     albumArt.style.backgroundImage = "linear-gradient(135deg, #1b3d68 0%, #059669 50%, #dc2626 100%)";
                     if (currentBranding && currentBranding.enableDynamicBackdrop) {
                         document.body.classList.remove('has-ambient-backdrop');

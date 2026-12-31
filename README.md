@@ -38,7 +38,7 @@
 - **Sources:** the system mix, one application, an audio device, or the built-in player.
 - **Music library:** folders, tags and indexed search, using the same database as 1.x.
 - **Player:** queue, crossfade, fade in and out, shuffle, repeat, saved playlists (the same files as 1.x) and local monitoring.
-- **Cue and cover art:** preview a track on the daemon's speakers, change how a queued track is announced (the file is not edited), and show cover art in the console and web player.
+- **Cue and cover art:** preview a track on the daemon's speakers, change how a queued track is announced (the file is not edited), and show cover art in the console and web player, including the covers other applications publish.
 - **Profiles:** switch, copy and delete. Switching interrupts any station that is on air.
 - **Microphone:** push to talk or push to mute, ducking, gain, low cut and hear-myself.
 - **Sound:** DJ mixer with 3-band and 10-band EQ, broadcast processor and soundboard.

@@ -712,15 +712,13 @@ QJsonObject ControlServer::auditionState() const {
 // The art of ?track=<library id>, or of what ?station= is playing, as a data URL.
 void ControlServer::artRoute(QIODevice *socket, const http::Request &request) {
     const QUrlQuery query(request.url);
-    QString path;
+    Art art;
     if (query.hasQueryItem("track")) {
         const QList<Track> tracks = library_.byIds({query.queryItemValue("track", QUrl::FullyDecoded)});
-        path = tracks.isEmpty() ? QString() : tracks.first().path;
+        art = tracks.isEmpty() ? Art() : coverArt(tracks.first().path);
     } else if (const Station *station = stations_.byId(query.queryItemValue("station", QUrl::FullyDecoded))) {
-        if (const auto now = station->onAir())
-            path = now->track.path;
+        art = station->art();
     }
-    const Art art = coverArt(path);
     const QString url = art.type.isEmpty()
         ? QString() : "data:" + QString::fromLatin1(art.type) + ";base64," + QString::fromLatin1(art.data.toBase64());
     http::json(socket, request, QJsonDocument(QJsonObject{{"data", url}}));

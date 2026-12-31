@@ -150,8 +150,7 @@ void HttpServer::handle(QTcpSocket *socket, const Request &request) {
         status.remove("type");
         json(socket, request, QJsonDocument(status));
     } else if (path == "/api/albumart") {
-        const auto now = station->onAir();
-        const Art art = now ? coverArt(now->track.path) : Art();
+        const Art art = station->art();
         if (art.type.isEmpty())
             reply(socket, request, 404, "text/plain", "No cover art");
         else
@@ -428,11 +427,12 @@ QJsonObject HttpServer::stats(Station &station) const {
 
 QJsonObject HttpServer::metadata(Station &station) const {
     if (const auto now = station.onAir()) {
-        const bool art = !coverArt(now->track.path).type.isEmpty();
+        const Art art = station.art();
         return {{"type", "metadata"}, {"title", now->track.title}, {"artist", now->track.artist},
-                {"album", now->track.album}, {"hasArt", art},
-                // The station is in the path: the page adds its own query string.
-                {"albumArtUrl", art ? "/api/" + station.id() + "/albumart" : QString()},
+                {"album", now->track.album}, {"hasArt", !art.type.isEmpty()},
+                // The version tells the page that a cover arrived or changed after its title did.
+                {"albumArtUrl", art.type.isEmpty() ? QString()
+                                    : "/api/" + station.id() + "/albumart?v=" + QString::number(qHash(art.data), 16)},
                 {"duration", now->track.durationMs / 1000.0}, {"position", now->positionMs / 1000.0},
                 {"isPlaying", now->playing}};
     }

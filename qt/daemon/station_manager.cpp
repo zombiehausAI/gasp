@@ -377,6 +377,7 @@ QJsonObject StationManager::describe(const Station &station) const {
             {"nowTitle", outside ? now.track.title : QString()},
             {"nowArtist", outside ? now.track.artist : QString()},
             {"nowPlaying", outside && now.playing},
+            {"nowArt", outside ? QString::number(qHash(station.art().data), 16) : QString()},
             {"id", station.id()},
             {"name", station.name()},
             {"mount", station.mount()},

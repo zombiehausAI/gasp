@@ -5,6 +5,10 @@
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QFile>
+#include <QFileInfo>
+#include <QNetworkReply>
+#include <QUrl>
 
 #include <memory>
 
@@ -18,6 +22,9 @@ const QString kInterface = QStringLiteral("org.mpris.MediaPlayer2.Player");
 constexpr int kTimeoutMs = 1000;
 constexpr int kMaxPlayers = 32;
 constexpr int kMissesBeforeClear = 3; // one failed poll must not blank the page
+constexpr int kArtTimeoutMs = 5000;
+constexpr int kMaxArtFetches = 8;
+constexpr qsizetype kMaxUrlLength = 4096;
 
 // Whatever an application published, as one bounded line.
 QString line(const QString &text) { return text.left(1200).simplified().left(300); }
@@ -39,7 +46,8 @@ Mpris::Player read(const QString &bus, const QVariantMap &properties) {
     return {bus, properties.value("PlaybackStatus").toString(), line(data.value("xesam:title").toString()),
             line(strings(data.value("xesam:artist")).join(", ")), line(data.value("xesam:album").toString()),
             length > 0 && length < 48LL * 3600 * 1000 ? length : 0,
-            std::max<qint64>(0, properties.value("Position").toLongLong() / 1000)};
+            std::max<qint64>(0, properties.value("Position").toLongLong() / 1000),
+            data.value("mpris:artUrl").toString()};
 }
 
 bool isBrowser(const QString &bus) {
@@ -166,8 +174,48 @@ void Mpris::apply(const QList<Player> &players) {
         const Player &player = players[at];
         chosen_[id] = player.bus;
         station->setOutside(Track{{}, {}, player.title, player.artist, player.album, player.durationMs},
-                            player.positionMs, player.status == "Playing");
+                            player.positionMs, player.status == "Playing", art(player.artUrl));
     }
+}
+
+Art Mpris::art(const QString &url) {
+    if (url.isEmpty() || url.size() > kMaxUrlLength)
+        return {};
+    if (const Art *known = art_.object(url))
+        return *known;
+    const QUrl address(url);
+    const auto keep = [this, url](const Art &art) { art_.insert(url, new Art(art), art.data.size() + 1024); };
+    if (address.isLocalFile()) {
+        // A player's temporary cover: a regular file, never a pipe or a device.
+        const QFileInfo info(address.toLocalFile());
+        QFile file(info.filePath());
+        if (!info.isFile() || info.size() > kMaxArtBytes || !file.open(QIODevice::ReadOnly))
+            return {}; // it may not have been written yet
+        const Art art = imageArt(file.read(kMaxArtBytes + 1));
+        if (!art.type.isEmpty())
+            keep(art);
+        return art;
+    }
+    if ((address.scheme() != "https" && address.scheme() != "http") || fetching_.contains(url)
+        || fetching_.size() >= kMaxArtFetches)
+        return {};
+    fetching_.insert(url);
+    QNetworkRequest request(address);
+    request.setTransferTimeout(kArtTimeoutMs);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *reply = network_.get(request);
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received, qint64) {
+        if (received > kMaxArtBytes)
+            reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, keep] {
+        reply->deleteLater();
+        fetching_.remove(url);
+        // A failure is remembered as no art, so that a dead address is not asked again each poll.
+        keep(reply->error() == QNetworkReply::NoError ? imageArt(reply->readAll()) : Art());
+        poll();
+    });
+    return {};
 }
 
 bool Mpris::control(const Station &station, const QString &action, QString *error) {

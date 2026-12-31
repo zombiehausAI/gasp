@@ -12,5 +12,8 @@ struct Art {
 };
 
 Art coverArt(const QString &path);
+// The bytes as art, if they are a JPEG, PNG or WebP picture of a sensible size; else empty.
+Art imageArt(const QByteArray &data);
+constexpr qsizetype kMaxArtBytes = 8 * 1024 * 1024;
 
 } // namespace gasp

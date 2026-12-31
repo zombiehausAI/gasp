@@ -27,14 +27,15 @@ Column {
         return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
     }
 
-    // The cover of the built-in player's track.
+    // The cover of the built-in player's track, or of the other application's.
     property string art: ""
-    readonly property string artKey: outside || !player.entry ? "" : player.station + "/" + player.entry
+    readonly property string artKey: outside ? (station.nowTitle ? station.id + "/" + station.nowArt : "")
+                                             : player.entry ? player.station + "/" + player.entry : ""
     onArtKeyChanged: {
         art = ""
         const wanted = artKey
         if (wanted)
-            client.call("GET", "/v1/art", { station: player.station }, {}, reply => { if (wanted === root.artKey) root.art = reply.data })
+            client.call("GET", "/v1/art", { station: outside ? station.id : player.station }, {}, reply => { if (wanted === root.artKey) root.art = reply.data })
     }
     Image {
         objectName: "cover"

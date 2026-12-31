@@ -17,7 +17,9 @@
 #include <QSignalSpy>
 #include <QSslConfiguration>
 #include <QSslSocket>
+#include <QTcpServer>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
 #include <QTest>
 #include <QUdpSocket>
 
@@ -95,12 +97,15 @@ bool makeTone(const QString &path, double seconds) {
 class FakePlayer : public QDBusVirtualObject {
 public:
     QString title = "Outside Song";
+    QString artUrl;
     QStringList calls;
     QString introspect(const QString &) const override { return {}; }
     bool handleMessage(const QDBusMessage &message, const QDBusConnection &bus) override {
         if (message.member() == "GetAll") {
-            const QVariantMap metadata{{"xesam:title", title}, {"xesam:artist", QStringList{"Band"}},
-                                       {"mpris:length", qlonglong(200'000'000)}};
+            QVariantMap metadata{{"xesam:title", title}, {"xesam:artist", QStringList{"Band"}},
+                                 {"mpris:length", qlonglong(200'000'000)}};
+            if (!artUrl.isEmpty())
+                metadata.insert("mpris:artUrl", artUrl);
             bus.send(message.createReply(QVariant(QVariantMap{
                 {"PlaybackStatus", "Playing"}, {"Metadata", metadata}, {"Position", qlonglong(5'000'000)}})));
             return true;
@@ -483,7 +488,7 @@ private slots:
         QVERIFY2(f.station.start(&error), qPrintable(error));
         f.station.player().enqueue({readTags(mp3)});
         const QByteArray url = "/api/" + f.station.id().toLatin1() + "/albumart";
-        QVERIFY(fetch(f.server.port(), "/api/metadata").contains("\"albumArtUrl\":\"" + url + "\""));
+        QVERIFY(fetch(f.server.port(), "/api/metadata").contains("\"albumArtUrl\":\"" + url + "?v="));
         const QByteArray served = fetch(f.server.port(), url + "?t=1");
         QVERIFY(served.startsWith("HTTP/1.1 200"));
         QVERIFY(served.contains("image/png"));
@@ -954,6 +959,43 @@ private slots:
             QCOMPARE(f.stations.social().history(f.station.id(), 5).size(), 1);
             QVERIFY(mpris.control(f.station, "next", &error));
             QTRY_COMPARE(player.calls, QStringList{"Next"});
+
+            // Covers: a file the player wrote, then one it names on a web server.
+            QVERIFY(fetch(f.server.port(), "/api/albumart").startsWith("HTTP/1.1 404"));
+            const QByteArray png = QByteArray::fromHex("89504e470d0a1a0a") + "from a file";
+            QTemporaryFile cover;
+            QVERIFY(cover.open());
+            cover.write(png);
+            cover.close();
+            player.artUrl = QUrl::fromLocalFile(cover.fileName()).toString();
+            mpris.poll();
+            QTRY_COMPARE(f.station.art().data, png);
+            QVERIFY(fetch(f.server.port(), "/api/albumart").endsWith(png));
+            QVERIFY(fetch(f.server.port(), "/api/metadata").contains("/albumart?v="));
+
+            const QByteArray jpeg = QByteArray::fromHex("ffd8ff") + "from the web";
+            QTcpServer web;
+            QVERIFY(web.listen(QHostAddress::LocalHost));
+            connect(&web, &QTcpServer::newConnection, &web, [&] {
+                QTcpSocket *socket = web.nextPendingConnection();
+                connect(socket, &QTcpSocket::readyRead, socket, [socket, jpeg] {
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(jpeg.size())
+                                  + "\r\nConnection: close\r\n\r\n" + jpeg);
+                    socket->disconnectFromHost();
+                });
+            });
+            player.title = "Next Song";
+            player.artUrl = "http://127.0.0.1:" + QString::number(web.serverPort()) + "/cover";
+            mpris.poll();
+            QTRY_COMPARE(f.station.art().data, jpeg);
+            QVERIFY(!fetch(f.server.port(), "/api/metadata").contains(player.artUrl.toUtf8()));
+
+            // A song without a cover does not keep the last one.
+            player.title = "Third Song";
+            player.artUrl.clear();
+            mpris.poll();
+            QTRY_COMPARE(f.station.onAir().value_or(Station::OnAir{}).track.title, "Third Song");
+            QVERIFY(fetch(f.server.port(), "/api/albumart").startsWith("HTTP/1.1 404"));
 
             // Capturing another application: nothing from this player, at once.
             QVERIFY(f.stations.update(f.station.id(), {{"SourceType", 0}, {"TargetProcessName", "other"}}, &error));

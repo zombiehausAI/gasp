@@ -1,4 +1,5 @@
 #pragma once
+#include "art.h"
 #include "audio_source.h"
 #include "broadcast_hub.h"
 #include "capture.h"
@@ -52,7 +53,9 @@ public:
         bool playing = false;
     };
     std::optional<OnAir> onAir() const;
-    void setOutside(const std::optional<Track> &track, qint64 positionMs = 0, bool playing = false);
+    void setOutside(const std::optional<Track> &track, qint64 positionMs = 0, bool playing = false, const Art &art = {});
+    // The cover of what onAir() reports: the file's own, or the one another application published.
+    Art art() const;
     // A listener feature (EnableChat and the like); on unless switched off.
     bool enabled(const char *key) const { return config_.value(key).toBool(true); }
     // What the source itself says is playing, before any relay's or plugin's title.
@@ -119,6 +122,7 @@ private:
     QString problem_;
     std::optional<OnAir> outside_;
     QElapsedTimer outsideAt_;
+    Art outsideArt_;
     QByteArray mic_, effects_;
     Dsp dsp_;
     std::vector<float> buffer_, guestMix_;

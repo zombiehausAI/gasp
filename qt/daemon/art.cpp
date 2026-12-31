@@ -18,20 +18,6 @@ namespace gasp {
 
 namespace {
 
-constexpr qsizetype kMaxArtBytes = 8 * 1024 * 1024;
-
-Art checked(const QByteArray &data) {
-    if (data.size() > kMaxArtBytes)
-        return {};
-    if (data.startsWith("\xff\xd8\xff"))
-        return {data, "image/jpeg"};
-    if (data.startsWith("\x89PNG"))
-        return {data, "image/png"};
-    if (data.startsWith("RIFF") && data.mid(8, 4) == "WEBP")
-        return {data, "image/webp"};
-    return {};
-}
-
 QByteArray bytes(const TagLib::ByteVector &data) { return QByteArray(data.data(), qsizetype(data.size())); }
 
 template <typename Pictures> QByteArray first(const Pictures &pictures) {
@@ -102,6 +88,18 @@ QByteArray beside(const QString &path) {
 
 } // namespace
 
+Art imageArt(const QByteArray &data) {
+    if (data.size() > kMaxArtBytes)
+        return {};
+    if (data.startsWith("\xff\xd8\xff"))
+        return {data, "image/jpeg"};
+    if (data.startsWith("\x89PNG"))
+        return {data, "image/png"};
+    if (data.startsWith("RIFF") && data.mid(8, 4) == "WEBP")
+        return {data, "image/webp"};
+    return {};
+}
+
 Art coverArt(const QString &path) {
     if (path.isEmpty())
         return {};
@@ -109,9 +107,9 @@ Art coverArt(const QString &path) {
     static QCache<QString, Art> cache(32 * 1024 * 1024);
     if (const Art *known = cache.object(path))
         return *known;
-    Art art = checked(embedded(path));
+    Art art = imageArt(embedded(path));
     if (art.type.isEmpty())
-        art = checked(beside(path));
+        art = imageArt(beside(path));
     cache.insert(path, new Art(art), qsizetype(art.data.size()) + 1024);
     return art;
 }
