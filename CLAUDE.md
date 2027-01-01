@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-This is the `qt-rewrite` branch: gasp 2.0, a Linux broadcast console and streaming station rewritten in **C++20 and Qt 6** from the .NET 1.x app on `main`. All new work goes in `qt/`, with `gasp.sh`, `packaging/` and `VERSION` belonging to 2.0 too. The 1.x C# tree (`src/`, `plugins/`, `tests/`, `dist/`) is here only as the reference for behaviour and compatibility: read it, do not change it. 1.x fixes belong on `main`.
+This is gasp 2.0, a Linux broadcast console and streaming station rewritten in **C++20 and Qt 6** from the .NET 1.x app (branch `1.x`). All new work goes in `qt/`, with `gasp.sh`, `packaging/` and `VERSION` belonging to 2.0 too. The 1.x C# tree (`src/`, `plugins/`, `tests/`, `dist/`) is here only as the reference for behaviour and compatibility: read it, do not change it. 1.x fixes belong on the `1.x` branch.
 
 Two programs:
 
@@ -20,6 +20,8 @@ Two programs:
 qt/build/test_daemon <testFunctionName>           # one test
 GASP_UI_SHOT=/path/shot.png ctest --test-dir qt/build -R ui   # also saves screenshots
 ```
+
+A push to `main` publishes release `v$(cat VERSION)` if that tag does not exist yet, so bump `VERSION` to release.
 
 Releases are built by `packaging/portable.sh` against Qt 6.8.3 and Ubuntu 22.04 libraries, so do not use APIs newer than those (Qt 6.8, libpipewire 0.3.48, TagLib 1.11).
 

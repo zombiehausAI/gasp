@@ -22,8 +22,7 @@
 ---
 
 > [!IMPORTANT]
-> **2.0 is in development.** It is a rewrite of gasp in C++ and Qt, it is not finished, and it has no full release yet. Each change is published as a test build on the [releases page](https://github.com/zombiehausAI/gasp/releases) (marked *Pre-release*, the last five are kept): unpack one and run `./install.sh install`.
-> For a complete, installable gasp today use **1.x** (.NET): the [`main` branch](https://github.com/zombiehausAI/gasp/tree/main) and its [releases](https://github.com/zombiehausAI/gasp/releases).
+> **2.0 is a rewrite of gasp in C++ and Qt**, and it does not yet have all of 1.x's features. Download it from the [releases page](https://github.com/zombiehausAI/gasp/releases). The .NET 1.x source is on the [`1.x` branch](https://github.com/zombiehausAI/gasp/tree/1.x), and its releases stay on the releases page.
 
 **gasp** began as the Linux port of [Castium](https://github.com/zombiehausAI/Castium). Version 2.0 rebuilds it as a native application: a C++ daemon and a Qt Quick console, with no .NET runtime and no web view.
 
@@ -82,7 +81,7 @@ sudo pacman -S --needed base-devel cmake qt6-base qt6-declarative pipewire libpu
 ## Build and run
 
 ```bash
-git clone -b qt-rewrite https://github.com/zombiehausAI/gasp.git
+git clone https://github.com/zombiehausAI/gasp.git
 cd gasp
 ./gasp.sh dev      # build, start a daemon and open the console
 ```
@@ -148,7 +147,7 @@ The only things listeners can send there are chat messages, song requests and re
 - [`docs/qt-rewrite-contract.md`](docs/qt-rewrite-contract.md): what 2.0 keeps compatible with 1.x
 - [`docs/ui-inventory/`](docs/ui-inventory/): the parity checklist
 
-The 1.x source (`src/`, `plugins/`, `packaging/`) is still in this branch for reference while 2.0 is built.
+The 1.x source (`src/`, `plugins/`, `packaging/`) is still in the tree for reference; 1.x itself is maintained on the `1.x` branch.
 
 ## Before you broadcast
 
